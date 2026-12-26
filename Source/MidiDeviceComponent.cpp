@@ -40,77 +40,23 @@ enum ParamType
     PARAM_NRPN
 };
 
-struct MidiDeviceComponent::Pimpl : public MidiInputCallback
+// MIDI ingestion and history ownership are independent of Graphics.
+struct DeviceState
 {
-    /** Layout constants aliases */
-    static constexpr int WIDTH_SEPARATOR = showmidi::layout::WIDTH_SEPARATOR;
-    static constexpr int X_MID = showmidi::layout::X_MID;
-    static constexpr int X_PORT = showmidi::layout::X_PORT;
-    static constexpr int Y_PORT = showmidi::layout::Y_PORT;
-    static constexpr int X_CLOCK = showmidi::layout::X_CLOCK;
-    static constexpr int Y_CLOCK = showmidi::layout::Y_CLOCK;
-    static constexpr int X_CLOCK_BPM = showmidi::layout::X_CLOCK_BPM;
-    static constexpr int Y_CLOCK_PADDING = showmidi::layout::Y_CLOCK_PADDING;
-    static constexpr int X_SYSEX = showmidi::layout::X_SYSEX;
-    static constexpr int Y_SYSEX = showmidi::layout::Y_SYSEX;
-    static constexpr int X_SYSEX_LENGTH = showmidi::layout::X_SYSEX_LENGTH;
-    static constexpr int Y_SYSEX_PADDING = showmidi::layout::Y_SYSEX_PADDING;
-    static constexpr int X_SYSEX_DATA = showmidi::layout::X_SYSEX_DATA;
-    static constexpr int X_SYSEX_DATA_WIDTH = showmidi::layout::X_SYSEX_DATA_WIDTH;
-    static constexpr int X_CHANNEL = showmidi::layout::X_CHANNEL;
-    static constexpr int X_CHANNEL_MPE = showmidi::layout::X_CHANNEL_MPE;
-    static constexpr int X_CHANNEL_MPE_TYPE = showmidi::layout::X_CHANNEL_MPE_TYPE;
-    static constexpr int Y_CHANNEL = showmidi::layout::Y_CHANNEL;
-    static constexpr int Y_CHANNEL_MARGIN = showmidi::layout::Y_CHANNEL_MARGIN;
-    static constexpr int Y_CHANNEL_PADDING = showmidi::layout::Y_CHANNEL_PADDING;
-    static constexpr int X_SEPARATOR = showmidi::layout::X_SEPARATOR;
-    static constexpr int Y_SEPARATOR = showmidi::layout::Y_SEPARATOR;
-    static constexpr int HEIGHT_SEPARATOR = showmidi::layout::HEIGHT_SEPARATOR;
-    static constexpr int HEIGHT_INDICATOR = showmidi::layout::HEIGHT_INDICATOR;
-    static constexpr int X_PRGM = showmidi::layout::X_PRGM;
-    static constexpr int X_PB = showmidi::layout::X_PB;
-    static constexpr int Y_PB = showmidi::layout::Y_PB;
-    static constexpr int X_PB_DATA = showmidi::layout::X_PB_DATA;
-    static constexpr int X_PARAM = showmidi::layout::X_PARAM;
-    static constexpr int Y_PARAM = showmidi::layout::Y_PARAM;
-    static constexpr int X_PARAM_DATA = showmidi::layout::X_PARAM_DATA;
-    static constexpr int X_NOTE = showmidi::layout::X_NOTE;
-    static constexpr int Y_NOTE = showmidi::layout::Y_NOTE;
-    static constexpr int X_ON_OFF = showmidi::layout::X_ON_OFF;
-    static constexpr int X_NOTE_DATA = showmidi::layout::X_NOTE_DATA;
-    static constexpr int X_PP = showmidi::layout::X_PP;
-    static constexpr int Y_PP = showmidi::layout::Y_PP;
-    static constexpr int X_PP_DATA = showmidi::layout::X_PP_DATA;
-    static constexpr int X_CC = showmidi::layout::X_CC;
-    static constexpr int Y_CC = showmidi::layout::Y_CC;
-    static constexpr int X_CC_DATA = showmidi::layout::X_CC_DATA;
+    std::atomic_bool dirty_ { true };
+    bool paused_ { false };
+    ActiveChannels channels_;
+    std::deque<double> midiTimeStamps_;
+    std::mutex paramsLock_;
+    std::mutex historyLock_;
+    Time pausedTime_;
+    ActiveChannels pausedChannels_;
+
+    static constexpr int TIMESTAMP_QUEUE_SIZE = 48;
+    static constexpr double BPM_MIN = 20.0;
+    static constexpr double BPM_MAX = 360.0;
     
-    Pimpl(MidiDeviceComponent* owner, SettingsManager* manager, const String& name) :
-    owner_(owner),
-    settingsManager_(manager),
-    theme_(manager->getSettings().getTheme()),
-    deviceInfo_({ name, ""})
-    {
-    }
-    
-    Pimpl(MidiDeviceComponent* owner, SettingsManager* manager, const MidiDeviceInfo info) :
-    owner_(owner),
-    settingsManager_(manager),
-    theme_(manager->getSettings().getTheme()),
-    deviceInfo_(info)
-    {
-        auto midi_input = MidiInput::openDevice(info.identifier, this);
-        if (midi_input != nullptr)
-        {
-            midi_input->start();
-            midiIn_.swap(midi_input);
-        }
-#if SHOW_TEST_DATA
-        showTestData();
-#endif
-    }
-    
-    void showTestData()
+    void showTestData(MidiDeviceInfo& deviceInfo_)
     {
         const auto t = Time::getCurrentTime();
         
@@ -203,11 +149,6 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         channel16.controlChanges_.controlChange_[45].current_.time_ = t;
         channel16.controlChanges_.controlChange_[127].current_.value_ = 100;
         channel16.controlChanges_.controlChange_[127].current_.time_ = t;
-    }
-    
-    ~Pimpl()
-    {
-        midiIn_ = nullptr;
     }
     
     /** Handles incoming MIDI messages and updates state. */
@@ -544,28 +485,114 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         return row;
     }
 
-    void render()
+    void setPaused(bool paused)
     {
-        const auto t = Time::getCurrentTime();
-        
-        bool expected = true;
-        if (dirty_.compare_exchange_strong(expected, false) || (t - lastRender_).inMilliseconds() >= RENDER_TIME_UNIT_MS)
+        if (paused)
         {
-            lastRender_ = t;
-            owner_->repaint();
+            const std::lock_guard<std::mutex> lock1(paramsLock_);
+            const std::lock_guard<std::mutex> lock2(historyLock_);
+            pausedTime_ = Time::getCurrentTime();
+            pausedChannels_ = channels_;
+        }
+        
+        dirty_ = true;
+        paused_ = paused;
+    }
+    
+    void resetChannelData()
+    {
+        const std::lock_guard<std::mutex> lock1(paramsLock_);
+        const std::lock_guard<std::mutex> lock2(historyLock_);
+        channels_.reset();
+        pausedChannels_.reset();
+    }
+    
+
+    bool nextParameter(const Parameters& parameters, int& number, Parameter& param)
+    {
+        const std::lock_guard<std::mutex> lock(paramsLock_);
+        const auto next = parameters.param_.upper_bound(number);
+        if (next == parameters.param_.end()) return false;
+        number = next->first;
+        param = next->second;
+        return true;
+    }
+
+    template<class Expired>
+    void pruneParameters(Time t, Parameters& params, Expired isExpired)
+    {
+        const std::lock_guard<std::mutex> lock(paramsLock_);
+        
+        auto it_param = params.param_.begin();
+        while (it_param != params.param_.end())
+        {
+            if (isExpired(t, it_param->second.current_.time_))
+            {
+                it_param = params.param_.erase(it_param);
+            }
+            else
+            {
+                ++it_param;
+            }
         }
     }
     
+};
+
+struct DevicePainter
+{
+    DeviceState& model;
+    MidiDeviceComponent* owner_;
+    SettingsManager* settingsManager_;
+    Theme& theme_;
+    std::vector<int> channelOrder_;
+    int lastHeight_ { 0 };
     static constexpr int RENDER_TIME_UNIT_MS = graphUnitMs;
-    
-    static constexpr int TIMESTAMP_QUEUE_SIZE = 48;
-    static constexpr double BPM_MIN = 20.0;
-    static constexpr double BPM_MAX = 360.0;
+
+    /** Layout constants aliases */
+    static constexpr int WIDTH_SEPARATOR = showmidi::layout::WIDTH_SEPARATOR;
+    static constexpr int X_MID = showmidi::layout::X_MID;
+    static constexpr int X_PORT = showmidi::layout::X_PORT;
+    static constexpr int Y_PORT = showmidi::layout::Y_PORT;
+    static constexpr int X_CLOCK = showmidi::layout::X_CLOCK;
+    static constexpr int Y_CLOCK = showmidi::layout::Y_CLOCK;
+    static constexpr int X_CLOCK_BPM = showmidi::layout::X_CLOCK_BPM;
+    static constexpr int Y_CLOCK_PADDING = showmidi::layout::Y_CLOCK_PADDING;
+    static constexpr int X_SYSEX = showmidi::layout::X_SYSEX;
+    static constexpr int Y_SYSEX = showmidi::layout::Y_SYSEX;
+    static constexpr int X_SYSEX_LENGTH = showmidi::layout::X_SYSEX_LENGTH;
+    static constexpr int Y_SYSEX_PADDING = showmidi::layout::Y_SYSEX_PADDING;
+    static constexpr int X_SYSEX_DATA = showmidi::layout::X_SYSEX_DATA;
+    static constexpr int X_SYSEX_DATA_WIDTH = showmidi::layout::X_SYSEX_DATA_WIDTH;
+    static constexpr int X_CHANNEL = showmidi::layout::X_CHANNEL;
+    static constexpr int X_CHANNEL_MPE = showmidi::layout::X_CHANNEL_MPE;
+    static constexpr int X_CHANNEL_MPE_TYPE = showmidi::layout::X_CHANNEL_MPE_TYPE;
+    static constexpr int Y_CHANNEL = showmidi::layout::Y_CHANNEL;
+    static constexpr int Y_CHANNEL_MARGIN = showmidi::layout::Y_CHANNEL_MARGIN;
+    static constexpr int Y_CHANNEL_PADDING = showmidi::layout::Y_CHANNEL_PADDING;
+    static constexpr int X_SEPARATOR = showmidi::layout::X_SEPARATOR;
+    static constexpr int Y_SEPARATOR = showmidi::layout::Y_SEPARATOR;
+    static constexpr int HEIGHT_SEPARATOR = showmidi::layout::HEIGHT_SEPARATOR;
+    static constexpr int HEIGHT_INDICATOR = showmidi::layout::HEIGHT_INDICATOR;
+    static constexpr int X_PRGM = showmidi::layout::X_PRGM;
+    static constexpr int X_PB = showmidi::layout::X_PB;
+    static constexpr int Y_PB = showmidi::layout::Y_PB;
+    static constexpr int X_PB_DATA = showmidi::layout::X_PB_DATA;
+    static constexpr int X_PARAM = showmidi::layout::X_PARAM;
+    static constexpr int Y_PARAM = showmidi::layout::Y_PARAM;
+    static constexpr int X_PARAM_DATA = showmidi::layout::X_PARAM_DATA;
+    static constexpr int X_NOTE = showmidi::layout::X_NOTE;
+    static constexpr int Y_NOTE = showmidi::layout::Y_NOTE;
+    static constexpr int X_ON_OFF = showmidi::layout::X_ON_OFF;
+    static constexpr int X_NOTE_DATA = showmidi::layout::X_NOTE_DATA;
+    static constexpr int X_PP = showmidi::layout::X_PP;
+    static constexpr int Y_PP = showmidi::layout::Y_PP;
+    static constexpr int X_PP_DATA = showmidi::layout::X_PP_DATA;
+    static constexpr int X_CC = showmidi::layout::X_CC;
+    static constexpr int Y_CC = showmidi::layout::Y_CC;
+    static constexpr int X_CC_DATA = showmidi::layout::X_CC_DATA;
     
     static constexpr int SYSEX_DATA_PER_ROW = 5;
-    
-    int getStandardWidth() const { return sm::getStandardWidth(); }
-    int getWidthSeparator() const { return sm::getStandardWidth() - sm::scaled(WIDTH_SEPARATOR); }
     
     struct ChannelPaintState
     {
@@ -581,16 +608,16 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     }
 
     /** Main paint routine for the MIDI device view. */
-    void paint(Graphics& g)
+    void paint(Graphics& g, const MidiDeviceInfo& deviceInfo_, bool hasInput)
     {
         g.fillAll(theme_.colorBackground);
         
         auto t = Time::getCurrentTime();
-        auto channels = &channels_;
-        if (paused_)
+        auto channels = &model.channels_;
+        if (model.paused_)
         {
-            t = pausedTime_;
-            channels = &pausedChannels_;
+            t = model.pausedTime_;
+            channels = &model.pausedChannels_;
         }
         
         // draw the data for each channel
@@ -598,9 +625,9 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         
         // draw MIDI port name
         auto port_name = deviceInfo_.name;
-        if (midiIn_.get() == nullptr)
+        if (!hasInput)
         {
-            port_name = port_name + String(paused_ ? " (paused)": "");
+            port_name = port_name + String(model.paused_ ? " (paused)": "");
         }
         g.setFont(theme_.fontLabel());
         g.setColour(theme_.colorData);
@@ -636,9 +663,10 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 }
             }
             
-            pruneParameters(t, channel_messages.hrccs_);
-            pruneParameters(t, channel_messages.rpns_);
-            pruneParameters(t, channel_messages.nrpns_);
+            auto expired = [this](Time now, Time& stamp) { return isExpired(now, stamp); };
+            model.pruneParameters(t, channel_messages.hrccs_, expired);
+            model.pruneParameters(t, channel_messages.rpns_, expired);
+            model.pruneParameters(t, channel_messages.nrpns_, expired);
         }
         
         for (auto channel_index : channelOrder_)
@@ -663,24 +691,6 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         }
         
         lastHeight_ = state.offset_;
-    }
-    
-    void pruneParameters(Time t, Parameters& params)
-    {
-        const std::lock_guard<std::mutex> lock(paramsLock_);
-        
-        auto it_param = params.param_.begin();
-        while (it_param != params.param_.end())
-        {
-            if (isExpired(t, it_param->second.current_.time_))
-            {
-                it_param = params.param_.erase(it_param);
-            }
-            else
-            {
-                ++it_param;
-            }
-        }
     }
     
     int getVisibleHeight() const
@@ -901,7 +911,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         int y_offset = state.offset_;
         
-        auto pitch_bend = graphSnapshot(channel.pitchBend_);
+        auto pitch_bend = model.graphSnapshot(channel.pitchBend_);
         if (!isExpired(state.time_, pitch_bend.current_.time_))
         {
             y_offset += Y_PB;
@@ -957,14 +967,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         while (true)
         {
             Parameter param;
-            {
-                const std::lock_guard<std::mutex> lock(paramsLock_);
-                const auto next = parameters.param_.upper_bound(number);
-                if (next == parameters.param_.end())
-                    break;
-                number = next->first;
-                param = next->second;
-            }
+            if (!model.nextParameter(parameters, number, param)) break;
             {
                 if (!isExpired(state.time_, param.current_.time_))
                 {
@@ -1077,7 +1080,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 
                 auto note_on_expired = isExpired(state.time_, note_on.current_.time_);
                 auto note_off_expired = isExpired(state.time_, note_off.current_.time_);
-                auto pressure = graphSnapshot(note_on.polyPressure_);
+                auto pressure = model.graphSnapshot(note_on.polyPressure_);
                 auto polypressure_expired = isExpired(state.time_, pressure.current_.time_);
                 if (!note_on_expired || !polypressure_expired)
                 {
@@ -1238,7 +1241,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         int y_offset = -1;
         
-        auto pressure = graphSnapshot(channel.channelPressure_);
+        auto pressure = model.graphSnapshot(channel.channelPressure_);
         if (!isExpired(state.time_, pressure.current_.time_))
         {
             paintControlChangeEntry(g, state, y_offset, String("CP"), pressure);
@@ -1249,7 +1252,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         {
             for (int i = 0; i < 128; ++i)
             {
-                auto cc = graphSnapshot(control_changes.controlChange_[i]);
+                auto cc = model.graphSnapshot(control_changes.controlChange_[i]);
                 if (!isExpired(state.time_, cc.current_.time_))
                 {
                     paintControlChangeEntry(g, state, y_offset, String("CC ") + output7Bit(i), cc);
@@ -1477,31 +1480,68 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         return String(bpm, 1);
     }
     
-    void resized()
+};
+
+struct MidiDeviceComponent::Pimpl : public MidiInputCallback
+{
+    MidiDeviceComponent* const owner_;
+    SettingsManager* const settingsManager_;
+    Theme& theme_;
+    MidiDeviceInfo deviceInfo_;
+    DeviceState model;
+    DevicePainter painter { model, owner_, settingsManager_, theme_, {}, 0 };
+    Time lastRender_;
+    std::unique_ptr<MidiInput> midiIn_;
+
+    Pimpl(MidiDeviceComponent* owner, SettingsManager* manager, const String& name) :
+    owner_(owner),
+    settingsManager_(manager),
+    theme_(manager->getSettings().getTheme()),
+    deviceInfo_({ name, ""})
     {
-        dirty_ = true;
     }
     
-    void setPaused(bool paused)
+    Pimpl(MidiDeviceComponent* owner, SettingsManager* manager, const MidiDeviceInfo info) :
+    owner_(owner),
+    settingsManager_(manager),
+    theme_(manager->getSettings().getTheme()),
+    deviceInfo_(info)
     {
-        if (paused)
+        auto midi_input = MidiInput::openDevice(info.identifier, this);
+        if (midi_input != nullptr)
         {
-            const std::lock_guard<std::mutex> lock1(paramsLock_);
-            const std::lock_guard<std::mutex> lock2(historyLock_);
-            pausedTime_ = Time::getCurrentTime();
-            pausedChannels_ = channels_;
+            midi_input->start();
+            midiIn_.swap(midi_input);
         }
-        
-        dirty_ = true;
-        paused_ = paused;
+#if SHOW_TEST_DATA
+        model.showTestData(deviceInfo_);
+#endif
     }
     
-    void resetChannelData()
+    ~Pimpl() override { midiIn_.reset(); }
+
+    void handleIncomingMidiMessage(MidiInput* source, const MidiMessage& msg) override
     {
-        const std::lock_guard<std::mutex> lock1(paramsLock_);
-        const std::lock_guard<std::mutex> lock2(historyLock_);
-        channels_.reset();
-        pausedChannels_.reset();
+        model.handleIncomingMidiMessage(source, msg);
+    }
+
+    int getStandardWidth() const { return sm::getStandardWidth(); }
+    int getVisibleHeight() const { return painter.getVisibleHeight(); }
+    void resized() { model.dirty_ = true; }
+    void setPaused(bool paused) { model.setPaused(paused); }
+    void resetChannelData() { model.resetChannelData(); }
+    void paint(Graphics& g) { painter.paint(g, deviceInfo_, midiIn_ != nullptr); }
+
+    void render()
+    {
+        const auto t = Time::getCurrentTime();
+        
+        bool expected = true;
+        if (model.dirty_.compare_exchange_strong(expected, false) || (t - lastRender_).inMilliseconds() >= graphUnitMs)
+        {
+            lastRender_ = t;
+            owner_->repaint();
+        }
     }
     
     bool isInterestedInFileDrag(const StringArray& files)
@@ -1528,27 +1568,6 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         
         settingsManager_->storeSettings();
     }
-    
-    MidiDeviceComponent* const owner_;
-    
-    SettingsManager* const settingsManager_;
-    Theme& theme_;
-    MidiDeviceInfo deviceInfo_;
-    std::vector<int> channelOrder_;
-    std::unique_ptr<MidiInput> midiIn_;
-    std::atomic_bool dirty_ { true };
-    Time lastRender_;
-    bool paused_ { false };
-    
-    ActiveChannels channels_;
-    std::deque<double> midiTimeStamps_;
-    std::mutex paramsLock_;
-    std::mutex historyLock_;
-    
-    Time pausedTime_;
-    ActiveChannels pausedChannels_;
-    
-    int lastHeight_ { 0 };
     
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Pimpl)
 };
