@@ -187,16 +187,31 @@ target_compile_definitions(ShowMIDI PUBLIC
 )
 
 # Compiler warnings (ShowMIDI sources only, not JUCE)
-target_compile_options(ShowMIDI PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>
-)
-
-# Enable warnings-as-errors in CI (Code Quality job sets this variable)
+# Apply diagnostic policy only to project translation units. JUCE adds its
+# own module sources to the same target, so target-wide -Werror is too broad.
+set(_strict_default OFF)
 if(DEFINED ENV{SHOWMIDI_WERROR})
-    target_compile_options(ShowMIDI PRIVATE
-        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror>
-    )
+    set(_strict_default "$ENV{SHOWMIDI_WERROR}")
 endif()
+option(SHOWMIDI_WERROR "Fail on first-party Release warnings" ${_strict_default})
+if(SHOWMIDI_WERROR AND CMAKE_GENERATOR STREQUAL "Xcode")
+    message(FATAL_ERROR "Use Ninja for strict Release checks. Xcode does not support per-source configuration expressions.")
+endif()
+foreach(source IN LISTS SOURCE_FILES)
+    if(source MATCHES "[.]cpp$")
+        if(MSVC)
+            set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS /W4)
+            if(SHOWMIDI_WERROR)
+                set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:/WX>")
+            endif()
+        elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+            set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS -Wall -Wextra)
+            if(SHOWMIDI_WERROR)
+                set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-Werror>")
+            endif()
+        endif()
+    endif()
+endforeach()
 
 # Conditionally build CLAP plugin format (only if clap-juce-extensions available)
 if(BUILD_CLAP)
@@ -218,4 +233,3 @@ if(BUILD_CLAP)
             EDITOR_NEEDS_KEYBOARD_FOCUS TRUE
     )
 endif()
-
