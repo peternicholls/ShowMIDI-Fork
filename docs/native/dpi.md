@@ -37,7 +37,10 @@ reported 2× and Thunderbolt Display reported 1×. The native window moved
 2× → 1× → 2×. The device remained 150 × 600 logical units. Hit routing
 and nine narrow widths (1, 12, 23, 24, 40, 75, 100, 150 and 320)
 passed on each visit. Geometry also passed 12,820 width and scale
-combinations under UBSan, plus integer limit cases.
+combinations under UBSan, plus integer limit cases. The mixed-display
+probe also passed with Debug assertions enabled and no JUCE assertion
+diagnostics. This local run recompiled the first-party units with DEBUG
+and linked the existing macOS Debug JUCE archive.
 
 | Capture | Raster size | Separator pixels, right exclusive |
 |---|---|---|
