@@ -445,7 +445,7 @@ struct DevicePainter
             paintVisualization(g, state, y_offset, pitch_bend, 0x2000, 0x3FFF,
                                true, theme_.colorPositive, theme_.colorNegative,
                                state.layout.x(X_PB), y_offset,
-                               pb_width, HEIGHT_INDICATOR + (Y_PB + theme_.labelHeight() + HEIGHT_INDICATOR) * std::max(2, settingsManager_->getSettings().getControlGraphHeight()));
+                               pb_width, graphHeightForRow(Y_PB, 2));
             
         }
         
@@ -552,7 +552,7 @@ struct DevicePainter
                 paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
                                    bidirectional, colourPositive, colourNegative,
                                    x, y_offset,
-                                   param_width, HEIGHT_INDICATOR + (Y_PARAM + theme_.labelHeight() + HEIGHT_INDICATOR) * std::max(2, settingsManager_->getSettings().getControlGraphHeight()));
+                                   param_width, graphHeightForRow(Y_PARAM, 2));
             }
         }
         
@@ -657,7 +657,7 @@ struct DevicePainter
                         paintVisualization(g, state, y_offset, pressure, 0x40, 0x7f,
                                            false, note_color, note_color,
                                            state.layout.x(X_PP), y_offset,
-                                           pp_width, HEIGHT_INDICATOR + (Y_PP + theme_.labelHeight() + HEIGHT_INDICATOR) * settingsManager_->getSettings().getControlGraphHeight());
+                                           pp_width, graphHeightForRow(Y_PP));
                         
                     }
                 }
@@ -782,9 +782,16 @@ struct DevicePainter
         paintVisualization(g, state, yOffset, message, 0x40, 0x7f,
                            false, theme_.colorController, theme_.colorController,
                            state.layout.x(left), yOffset,
-                           cc_width, HEIGHT_INDICATOR + (Y_CC + theme_.labelHeight() + HEIGHT_INDICATOR) * settingsManager_->getSettings().getControlGraphHeight());
+                           cc_width, graphHeightForRow(Y_CC));
     }
     
+    int graphHeightForRow(int spacing, int minimum = 1) const
+    {
+        // A restored settings file can contain values outside the three UI choices.
+        const auto rows = std::clamp(settingsManager_->getSettings().getControlGraphHeight(), minimum, 3);
+        return HEIGHT_INDICATOR + (spacing + theme_.labelHeight() + HEIGHT_INDICATOR) * rows;
+    }
+
     /** Paints mini-graph/bar for current value/history. */
     void paintVisualization(Graphics& g, ChannelPaintState& state, int& yOffset, const ChannelMessage& message, int centerValue, int maxValue,
                             bool bidirectional, Colour colourPositive, Colour colourNegative, int graphLeft, int graphTop, int graphWidth, int graphHeight)
@@ -843,6 +850,12 @@ struct DevicePainter
             g.fillRect(graphLeft, graphTop,
                        graphWidth, graphHeight);
             
+            if (bidirectional)
+            {
+                g.setColour(theme_.colorSeparator);
+                g.fillRect(graphLeft, graphTop + graphHeight / 2, graphWidth, HEIGHT_INDICATOR);
+            }
+
             auto graph_total_width = 0;
             
             paintGraphEntry(g, message.current_, graph_t, graph_total_width, centerValue, maxValue,
@@ -870,10 +883,6 @@ struct DevicePainter
             int graph_entry_range = graphHeight / 2;
             if (bidirectional)
             {
-                g.setColour(theme_.colorSeparator);
-                g.fillRect(graphLeft, graphTop + graph_entry_range,
-                           graphWidth, HEIGHT_INDICATOR);
-                
                 graph_entry_height = abs(graphHeight * (tv.value_ - centerValue)) / (maxValue - 1);
             }
             
@@ -894,6 +903,7 @@ struct DevicePainter
                 }
             }
             
+            graph_entry_height = std::min(graph_entry_height, graphTop + graphHeight - graph_entry_top);
             if (graph_entry_height > 0)
                 g.fillRect(graph_entry_left, graph_entry_top, graph_entry_width, graph_entry_height);
             graphTotalWidth += graph_entry_width;
