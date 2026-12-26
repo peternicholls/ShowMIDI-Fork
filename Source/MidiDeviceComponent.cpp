@@ -25,8 +25,7 @@
  */
 
 #include "MidiDeviceComponent.h"
-#include "ChannelState.h"
-#include "GraphHistory.h"
+#include "DeviceState.h"
 #include "DpiScaling.h"
 #include "LayoutConstants.h"
 #include "DeviceLayout.h"
@@ -40,508 +39,9 @@ enum ParamType
     PARAM_NRPN
 };
 
-// MIDI ingestion and history ownership are independent of Graphics.
-struct DeviceState
-{
-    std::atomic_bool dirty_ { true };
-    bool paused_ { false };
-    ActiveChannels channels_;
-    std::deque<double> midiTimeStamps_;
-    std::mutex paramsLock_;
-    std::mutex historyLock_;
-    Time pausedTime_;
-    ActiveChannels pausedChannels_;
-
-    static constexpr int TIMESTAMP_QUEUE_SIZE = 48;
-    static constexpr double BPM_MIN = 20.0;
-    static constexpr double BPM_MAX = 360.0;
-    
-    void showTestData(MidiDeviceInfo& deviceInfo_)
-    {
-        const auto t = Time::getCurrentTime();
-        
-        deviceInfo_ = {"MIDI Instrument Name", deviceInfo_.identifier};
-        
-        auto& sysex = channels_.sysex_;
-        sysex.time_ = t;
-        sysex.length_ = 0xC;
-        uint8_t data[Sysex::MAX_SYSEX_DATA] = {
-            0x1, 0x2, 0xA, 0x7F, 0x0, 0xFE, 0x0, 0xAA, 0x1, 0x7E,
-            0x1, 0x2, 0xA, 0x7F, 0x0, 0xFE, 0x0, 0xAA, 0x1, 0x7E};
-        memcpy(sysex.data_, data, Sysex::MAX_SYSEX_DATA);
-        
-        auto& clock = channels_.clock_;
-        clock.bpm_ = 111.1;
-        clock.timeBpm_ = t;
-        clock.timeStart_ = t;
-        clock.timeContinue_ = t;
-        clock.timeStop_ = t;
-        
-        auto& channel1 = channels_.channel_[0];
-        channel1.mpeManager_ = true;
-        channel1.mpeMember_ = MpeMember::mpeLower;
-        channel1.time_ = t;
-        channel1.programChange_.current_.value_ = 0;
-        channel1.programChange_.current_.time_ = t;
-        channel1.pitchBend_.current_.value_ = 9256;
-        channel1.pitchBend_.current_.time_ = t;
-        channel1.notes_.time_ = t;
-        channel1.notes_.noteOn_[61].current_.value_ = 127;
-        channel1.notes_.noteOn_[61].current_.time_ = t;
-        channel1.notes_.noteOn_[61].polyPressure_.current_.value_ = 0;
-        channel1.notes_.noteOn_[79].current_.value_ = 38;
-        channel1.notes_.noteOn_[79].current_.time_ = t;
-        channel1.notes_.noteOn_[79].polyPressure_.current_.value_ = 120;
-        channel1.notes_.noteOn_[79].polyPressure_.current_.time_ = t;
-        channel1.channelPressure_.current_.value_ = 76;
-        channel1.channelPressure_.current_.time_ = t;
-        channel1.controlChanges_.time_ = t;
-        channel1.controlChanges_.controlChange_[74].current_.value_ = 127;
-        channel1.controlChanges_.controlChange_[74].current_.time_ = t;
-        auto& cc74_history = channel1.controlChanges_.controlChange_[74].history_;
-        auto cc74_t = t.toMilliseconds();
-        cc74_history.push_back({Time(cc74_t -= 100), 100});
-        cc74_history.push_back({Time(cc74_t -= 100), 99});
-        cc74_history.push_back({Time(cc74_t -= 100), 95});
-        cc74_history.push_back({Time(cc74_t -= 700), 90});
-        cc74_history.push_back({Time(cc74_t -= 1000), 80});
-        cc74_history.push_back({Time(cc74_t -= 3000), 30});
-        std::reverse(cc74_history.begin(), cc74_history.end());
-        channel1.controlChanges_.controlChange_[7].current_.value_ = 64;
-        channel1.controlChanges_.controlChange_[7].current_.time_ = Time(t.toMilliseconds() - 500);
-        channel1.controlChanges_.controlChange_[39].current_.value_ = 32;
-        channel1.controlChanges_.controlChange_[39].current_.time_ = t;
-        channel1.rpns_.time_ = t;
-        channel1.rpns_.param_[0].current_.time_ = t;
-        channel1.rpns_.param_[0].current_.value_ = (96 << 7) + 50;
-        channel1.rpns_.param_[1].current_.time_ = t;
-        channel1.rpns_.param_[1].current_.value_ = (127 << 7) + 127;
-        channel1.rpns_.param_[2].current_.time_ = t;
-        channel1.rpns_.param_[2].current_.value_ = (127 << 7) + 127;
-        channel1.rpns_.param_[6].current_.time_ = t;
-        channel1.rpns_.param_[6].current_.value_ = 10;
-        channel1.hrccs_.time_ = t;
-        channel1.hrccs_.param_[7].current_.time_ = t;
-        channel1.hrccs_.param_[7].current_.value_ = 64 << 7 | 32 ;
-        
-        auto& channel16 = channels_.channel_[15];
-        channel16.time_ = t;
-        channel16.programChange_.current_.value_ = 127;
-        channel16.programChange_.current_.time_ = t;
-        channel16.pitchBend_.current_.value_ = 0;
-        channel16.pitchBend_.current_.time_ = t;
-        channel16.notes_.time_ = t;
-        channel16.notes_.noteOn_[61].current_.value_ = 127;
-        channel16.notes_.noteOn_[61].current_.time_ = t;
-        channel16.notes_.noteOn_[61].polyPressure_.current_.value_ = 73;
-        channel16.notes_.noteOn_[61].polyPressure_.current_.time_ = t;
-        channel16.notes_.noteOn_[79].current_.value_ = 127;
-        channel16.notes_.noteOn_[79].current_.time_ = t;
-        channel16.notes_.noteOn_[79].polyPressure_.current_.value_ = 0;
-        channel16.notes_.noteOff_[79].current_.value_ = 127;
-        channel16.notes_.noteOff_[79].current_.time_ = t;
-        channel16.channelPressure_.current_.value_ = 76;
-        channel16.channelPressure_.current_.time_ = t;
-        channel16.controlChanges_.time_ = t;
-        channel16.controlChanges_.controlChange_[1].current_.value_ = 124;
-        channel16.controlChanges_.controlChange_[1].current_.time_ = t;
-        channel16.controlChanges_.controlChange_[45].current_.value_ = 89;
-        channel16.controlChanges_.controlChange_[45].current_.time_ = t;
-        channel16.controlChanges_.controlChange_[127].current_.value_ = 100;
-        channel16.controlChanges_.controlChange_[127].current_.time_ = t;
-    }
-    
-    /** Handles incoming MIDI messages and updates state. */
-    void handleIncomingMidiMessage(MidiInput*, const MidiMessage& msg)
-    {
-        const auto t = Time::getCurrentTime();
-        
-        if (msg.isSysEx())
-        {
-            auto& sysex = channels_.sysex_;
-            sysex.time_ = t;
-            sysex.length_ = msg.getSysExDataSize();
-            memset(sysex.data_, 0, Sysex::MAX_SYSEX_DATA);
-            memcpy(sysex.data_, msg.getSysExData(), std::min(msg.getSysExDataSize(), Sysex::MAX_SYSEX_DATA));
-            dirty_ = true;
-            return;
-        }
-        
-        if (msg.isMidiClock())
-        {
-            auto ts_secs = msg.getTimeStamp();
-            
-            // keep a queue of MIDI clock timestamps, never exceeding TIMESTAMP_QUEUE_SIZE
-            midiTimeStamps_.push_front(ts_secs);
-            while (midiTimeStamps_.size() > TIMESTAMP_QUEUE_SIZE)
-            {
-                midiTimeStamps_.pop_back();
-            }
-            
-            // calculate the average across all the queued timestamps
-            // this will be used to filter out outliers
-            auto avg_ts = 0.0;
-            for (size_t i = 0; i < midiTimeStamps_.size(); i++)
-            {
-                avg_ts += midiTimeStamps_[i];
-            }
-            avg_ts /= midiTimeStamps_.size();
-            
-            // only keep timestamps that are within 1% deviation of the average
-            std::vector<double> keep;
-            for (size_t i = 0; i < midiTimeStamps_.size(); i++)
-            {
-                if (fabs(avg_ts - midiTimeStamps_[i]) < avg_ts * 0.01)
-                {
-                    keep.push_back(midiTimeStamps_[i]);
-                }
-            }
-            
-            // if we have at least four valid timestamps, calculate the bpm
-            if (keep.size() > 4)
-            {
-                auto sum = 0.0;
-                auto size = (int) keep.size() - 1;
-                for (auto i = 0; i < size; i++)
-                {
-                    sum += fabs(keep[i] - keep[i + 1]);
-                }
-                sum /= size;
-                
-                auto bpm = int((600.0 / sum / 24.0) + 0.5) / 10.0;
-                bpm = std::min(std::max(bpm, BPM_MIN), BPM_MAX);
-                
-                if (keep.size() > TIMESTAMP_QUEUE_SIZE / 2)
-                {
-                    auto& clock = channels_.clock_;
-                    if ((t - clock.timeBpm_).inSeconds() > 0.5)
-                    {
-                        clock.timeBpm_ = t;
-                        if (fabs(clock.bpm_ - bpm) >= 0.1)
-                        {
-                            clock.bpm_ = bpm;
-                            dirty_ = true;
-                        }
-                    }
-                }
-            }
-            return;
-        }
-        else if (msg.isMidiStart())
-        {
-            channels_.clock_.timeStart_ = t;
-            midiTimeStamps_.clear();
-            return;
-        }
-        else if (msg.isMidiContinue())
-        {
-            channels_.clock_.timeContinue_ = t;
-            midiTimeStamps_.clear();
-            return;
-        }
-        else if (msg.isMidiStop())
-        {
-            channels_.clock_.timeStop_ = t;
-            midiTimeStamps_.clear();
-            return;
-        }
-        
-        if (msg.getChannel() <= 0)
-        {
-            return;
-        }
-        
-        ChannelMessage* channel_message = nullptr;
-        std::unique_lock<std::mutex> graphUpdate(historyLock_, std::defer_lock);
-        
-        auto& channel = channels_.channel_[msg.getChannel() - 1];
-        if (msg.isNoteOn())
-        {
-            auto& notes = channel.notes_;
-            notes.time_ = t;
-            
-            auto& note_off = notes.noteOff_[msg.getNoteNumber()];
-            note_off.current_.time_ = Time();
-            
-            auto& note_on = notes.noteOn_[msg.getNoteNumber()];
-            note_on.current_.value_ = msg.getVelocity();
-            channel_message = &note_on;
-        }
-        else if (msg.isNoteOff())
-        {
-            auto& notes = channel.notes_;
-            notes.time_ = t;
-            
-            auto& note_off = notes.noteOff_[msg.getNoteNumber()];
-            note_off.current_.value_ = msg.getVelocity();
-            channel_message = &note_off;
-        }
-        else if (msg.isAftertouch())
-        {
-            auto& notes = channel.notes_;
-            notes.time_ = t;
-            
-            auto& note_on = notes.noteOn_[msg.getNoteNumber()];
-            channel_message = &note_on.polyPressure_;
-            graphUpdate.lock();
-            collectHistory(channel_message);
-            channel_message->current_.value_ = msg.getAfterTouchValue();
-        }
-        else if (msg.isController())
-        {
-            auto& control_changes = channel.controlChanges_;
-            control_changes.time_ = t;
-            
-            auto number = msg.getControllerNumber();
-            auto value = msg.getControllerValue();
-            
-            switch (number)
-            {
-                case 98:
-                    channel.lastNrpnLsb_ = value;
-                    break;
-                case 99:
-                    channel.lastNrpnMsb_ = value;
-                    break;
-                case 100:
-                    channel.lastRpnLsb_ = value;
-                    // resetting RPN numbers also resets NRPN numbers
-                    if (channel.lastRpnLsb_ == 127 && channel.lastRpnMsb_ == 127)
-                    {
-                        channel.lastNrpnLsb_ = 127;
-                        channel.lastNrpnMsb_ = 127;
-                    }
-                    break;
-                case 101:
-                    channel.lastRpnMsb_ = value;
-                    break;
-                default:
-                    // Support for 14-bit high resolution control changes as per MIDI 1.0 Detailed Specification v4.2.1:
-                    // 1. both MSB and LSB need to be transmitted initially
-                    // 2. subsequent fine adjustment can use only the LSB value and reuse the previous MSB value
-                    // 3. subsequent major adjustment must retransmit MSB, upon MSB reception the concept of LSB should be set to 0
-                    // Additional personal interpretations:
-                    // 4. for bullet 3: LSB is only set to 0 when MSB value is different
-                    // 5. for bullet 3: if previous MSB value was lower, then LSB is 0, otherwise LSB is 127
-                    if (number >= 0 && number < 32)
-                    {
-                        auto msb_number = number;
-                        auto lsb_number = msb_number + 32;
-                        auto& msb_tv = control_changes.controlChange_[msb_number].current_;
-                        auto& lsb_tv = control_changes.controlChange_[lsb_number].current_;
-                        // see bullet 1 above
-                        if (msb_tv.time_.toMilliseconds() > 0 &&
-                            lsb_tv.time_.toMilliseconds() > 0)
-                        {
-                            // see bullet 4 above
-                            if (msb_tv.value_ != value)
-                            {
-                                auto msb_value = value;
-                                // see bullet 5 above
-                                auto lsb_value = 0;
-                                if (msb_tv.value_ > msb_value)
-                                {
-                                    lsb_value = 127;
-                                }
-                                
-                                // see bullets 3, 4, 5 above
-                                handle14BitControlChangeValue(t, channel, msb_number, msb_value, lsb_value);
-                            }
-                        }
-                        // we also handle the data entry control change for NRPN and RPN here
-                        // since it can potentially be used only as MSB data entry only
-                        else if (number == 6)
-                        {
-                            handleDataEntryControlChange(t, channel, value, 0);
-                        }
-                    }
-                    else if (number >= 32 && number < 64)
-                    {
-                        auto msb_number = number - 32;
-                        auto& msb_tv = control_changes.controlChange_[msb_number].current_;
-                        // see bullet 1 above
-                        if (msb_tv.time_.toMilliseconds() > 0)
-                        {
-                            // see bullet 2 above
-                            auto msb_value = msb_tv.value_;
-                            auto lsb_value = value;
-                            handle14BitControlChangeValue(t, channel, msb_number, msb_value, lsb_value);
-                        }
-                    }
-                    break;
-            }
-            
-            channel_message = &control_changes.controlChange_[number];
-            graphUpdate.lock();
-            collectHistory(channel_message);
-            channel_message->current_.value_ = value;
-        }
-        else if (msg.isProgramChange())
-        {
-            channel_message = &channel.programChange_;
-            channel_message->current_.value_ = msg.getProgramChangeNumber();
-        }
-        else if (msg.isChannelPressure())
-        {
-            channel_message = &channel.channelPressure_;
-            graphUpdate.lock();
-            collectHistory(channel_message);
-            channel_message->current_.value_ = msg.getChannelPressureValue();
-        }
-        else if (msg.isPitchWheel())
-        {
-            channel_message = &channel.pitchBend_;
-            graphUpdate.lock();
-            collectHistory(channel_message);
-            channel_message->current_.value_ = msg.getPitchWheelValue();
-        }
-        
-        if (channel_message != nullptr)
-        {
-            channel_message->current_.time_ = t;
-            channel.time_ = t;
-            dirty_ = true;
-        }
-    }
-    
-    void handle14BitControlChangeValue(const Time& t, ActiveChannel& channel, int number, int msbValue, int lsbValue)
-    {
-        auto was_rpn_or_nrpn = false;
-        // handle RPN or NRPN
-        if (number == 6)
-        {
-            was_rpn_or_nrpn = handleDataEntryControlChange(t, channel, msbValue, lsbValue);
-        }
-        
-        // handle Hi-Res Control Change
-        if (!was_rpn_or_nrpn)
-        {
-            const std::lock_guard<std::mutex> lock(paramsLock_);
-            
-            auto& hrcc = channel.hrccs_;
-            collectHistory(&hrcc.param_[number]);
-            
-            hrcc.time_ = t;
-            hrcc.param_[number].current_.time_ = t;
-            // see bullet 2 above
-            hrcc.param_[number].current_.value_ = (msbValue << 7) + lsbValue;
-        }
-    }
-    
-    bool handleDataEntryControlChange(const Time& t, ActiveChannel& channel, int msbValue, int lsbValue)
-    {
-        const std::lock_guard<std::mutex> lock(paramsLock_);
-        
-        if (channel.lastRpnMsb_ != 127 || channel.lastRpnLsb_ != 127)
-        {
-            auto rpn_number = (channel.lastRpnMsb_ << 7) + channel.lastRpnLsb_;
-            auto rpn_value = (msbValue << 7) + lsbValue;
-            auto& rpns = channel.rpns_;
-            collectHistory(&rpns.param_[rpn_number]);
-            
-            rpns.time_ = t;
-            rpns.param_[rpn_number].current_.time_ = t;
-            rpns.param_[rpn_number].current_.value_ = rpn_value;
-            
-            // handle MPE activation message
-            if (rpn_number == 6 && msbValue <= 0xf)
-            {
-                channels_.handleMpeActivation(t, channel, msbValue);
-            }
-            
-            return true;
-        }
-        // handle NRPN
-        else if (channel.lastNrpnMsb_ != 127 || channel.lastNrpnLsb_ != 127)
-        {
-            auto nrpn_number = (channel.lastNrpnMsb_ << 7) + channel.lastNrpnLsb_;
-            auto nrpn_value = (msbValue << 7) + lsbValue;
-            auto& nrpns = channel.nrpns_;
-            collectHistory(&nrpns.param_[nrpn_number]);
-            
-            nrpns.time_ = t;
-            nrpns.param_[nrpn_number].current_.time_ = t;
-            nrpns.param_[nrpn_number].current_.value_ = nrpn_value;
-            
-            return true;
-        }
-        
-        return false;
-    }
-    
-    /** Caller owns historyLock_ for fixed rows or paramsLock_ for parameter rows. */
-    void collectHistory(ChannelMessage* message)
-    {
-        if (message->current_.time_.toMilliseconds() > 0)
-        {
-            recordGraphSample(message->history_, message->current_,
-                              [](const TimedValue& value) { return value.time_.toMilliseconds(); });
-        }
-    }
-    
-    ChannelMessage graphSnapshot(const ChannelMessage& row)
-    {
-        const std::lock_guard<std::mutex> lock(historyLock_);
-        return row;
-    }
-
-    void setPaused(bool paused)
-    {
-        if (paused)
-        {
-            const std::lock_guard<std::mutex> lock1(paramsLock_);
-            const std::lock_guard<std::mutex> lock2(historyLock_);
-            pausedTime_ = Time::getCurrentTime();
-            pausedChannels_ = channels_;
-        }
-        
-        dirty_ = true;
-        paused_ = paused;
-    }
-    
-    void resetChannelData()
-    {
-        const std::lock_guard<std::mutex> lock1(paramsLock_);
-        const std::lock_guard<std::mutex> lock2(historyLock_);
-        channels_.reset();
-        pausedChannels_.reset();
-    }
-    
-
-    bool nextParameter(const Parameters& parameters, int& number, Parameter& param)
-    {
-        const std::lock_guard<std::mutex> lock(paramsLock_);
-        const auto next = parameters.param_.upper_bound(number);
-        if (next == parameters.param_.end()) return false;
-        number = next->first;
-        param = next->second;
-        return true;
-    }
-
-    template<class Expired>
-    void pruneParameters(Time t, Parameters& params, Expired isExpired)
-    {
-        const std::lock_guard<std::mutex> lock(paramsLock_);
-        
-        auto it_param = params.param_.begin();
-        while (it_param != params.param_.end())
-        {
-            if (isExpired(t, it_param->second.current_.time_))
-            {
-                it_param = params.param_.erase(it_param);
-            }
-            else
-            {
-                ++it_param;
-            }
-        }
-    }
-    
-};
-
 struct DevicePainter
 {
-    DeviceState& model;
+    const DeviceState& model;
     MidiDeviceComponent* owner_;
     SettingsManager* settingsManager_;
     Theme& theme_;
@@ -663,10 +163,6 @@ struct DevicePainter
                 }
             }
             
-            auto expired = [this](Time now, Time& stamp) { return isExpired(now, stamp); };
-            model.pruneParameters(t, channel_messages.hrccs_, expired);
-            model.pruneParameters(t, channel_messages.rpns_, expired);
-            model.pruneParameters(t, channel_messages.nrpns_, expired);
         }
         
         for (auto channel_index : channelOrder_)
@@ -705,7 +201,7 @@ struct DevicePainter
             g.drawRect(metrics.x(metrics.headerLeft()), y, metrics.headerWidth(), HEIGHT_SEPARATOR);
     }
 
-    void paintClock(Graphics& g, ChannelPaintState& state, Clock& clock)
+    void paintClock(Graphics& g, ChannelPaintState& state, const Clock& clock)
     {
         auto show_bpm = !isExpired(state.time_, clock.timeBpm_);
         auto show_start = !isExpired(state.time_, clock.timeStart_);
@@ -792,7 +288,7 @@ struct DevicePainter
     }
     
     /** Paints Sysex section. */
-    void paintSysex(Graphics& g, ChannelPaintState& state, Sysex& sysex)
+    void paintSysex(Graphics& g, ChannelPaintState& state, const Sysex& sysex)
     {
         state.offset_ += Y_SYSEX;
         
@@ -845,7 +341,7 @@ struct DevicePainter
     }
     
     /** Paints channel header and separator. */
-    void paintChannelHeader(Graphics& g, ChannelPaintState& state, ActiveChannel& channel)
+    void paintChannelHeader(Graphics& g, ChannelPaintState& state, const ActiveChannel& channel)
     {
         g.setColour(theme_.colorData);
         g.setFont(theme_.fontLabel());
@@ -890,7 +386,7 @@ struct DevicePainter
     }
     
     /** Paints Program Change row. */
-    void paintProgramChange(Graphics& g, ChannelPaintState& state, ActiveChannel& channel)
+    void paintProgramChange(Graphics& g, ChannelPaintState& state, const ActiveChannel& channel)
     {
         auto& program_change = channel.programChange_;
         if (!isExpired(state.time_, program_change.current_.time_))
@@ -907,11 +403,11 @@ struct DevicePainter
     }
     
     /** Paints Pitch Bend row and visualization. */
-    int paintPitchBend(Graphics& g, ChannelPaintState& state, ActiveChannel& channel)
+    int paintPitchBend(Graphics& g, ChannelPaintState& state, const ActiveChannel& channel)
     {
         int y_offset = state.offset_;
         
-        auto pitch_bend = model.graphSnapshot(channel.pitchBend_);
+        const auto& pitch_bend = channel.pitchBend_;
         if (!isExpired(state.time_, pitch_bend.current_.time_))
         {
             y_offset += Y_PB;
@@ -957,108 +453,101 @@ struct DevicePainter
     }
     
     /** Paints RPN, NRPN, or HRCC parameter rows and visualizations. */
-    int paintParameters(Graphics& g, ChannelPaintState& state, ParamType type, Parameters& parameters)
+    int paintParameters(Graphics& g, ChannelPaintState& state, ParamType type, const Parameters& parameters)
     {
         int y_offset = state.offset_;
         
-        // Resume by key, never by a live iterator. The MIDI parameter number
-        // is at most 14 bits and each step copies only one bounded history.
-        int number = -1;
-        while (true)
+        for (const auto& [number, param] : parameters.param_)
         {
-            Parameter param;
-            if (!model.nextParameter(parameters, number, param)) break;
+            if (!isExpired(state.time_, param.current_.time_))
             {
-                if (!isExpired(state.time_, param.current_.time_))
+                y_offset += Y_PARAM;
+                
+                int param_width = state.layout.rowWidthFrom(X_PARAM, X_PARAM_DATA);
+                
+                // draw the parameter text
+                g.setColour(theme_.colorController);
+                g.setFont(theme_.fontLabel());
+                String name;
+                switch (type)
                 {
-                    y_offset += Y_PARAM;
-                    
-                    int param_width = state.layout.rowWidthFrom(X_PARAM, X_PARAM_DATA);
-                    
-                    // draw the parameter text
-                    g.setColour(theme_.colorController);
-                    g.setFont(theme_.fontLabel());
-                    String name;
-                    switch (type)
-                    {
-                        case PARAM_HRCC: name = "HRCC"; break;
-                        case PARAM_RPN: name = "RPN"; break;
-                        case PARAM_NRPN: name = "NRPN"; break;
-                    }
-                    drawRowText(g, name + String(" ") + output14Bit(number),
-                               state.layout.x(X_PARAM), y_offset,
-                               param_width, theme_.labelHeight(),
-                               Justification::centredLeft);
-                    
-                    // draw the parameter value
-                    g.setColour(theme_.colorData);
-                    g.setFont(theme_.fontData());
-                    auto colourPositive = theme_.colorController;
-                    auto colourNegative = theme_.colorController;
-                    auto bidirectional = false;
-                    auto param_text = output14Bit(param.current_.value_);
-                    // handle standard RPN numbers and provide meaningful output for them
-                    if (type == PARAM_RPN)
-                    {
-                        auto msb_only = (param.current_.value_ >> 7) & 0x7F;
-                        if (number == 0)
-                        {
-                            auto param_cents = String();
-                            auto cents = param.current_.value_ & 0x7f;
-                            if (cents > 0)
-                            {
-                                param_cents = String(" ") + String(param.current_.value_ & 0x7F);
-                            }
-                            param_text = String("PB SNS ") + String(msb_only) + param_cents;
-                        }
-                        else if (number == 1)
-                        {
-                            param_text = String("FTUN ") + String(((param.current_.value_ - 8192) * 100.0) / 8192.0, 2);
-                            bidirectional = true;
-                            colourPositive = theme_.colorPositive;
-                            colourNegative = theme_.colorNegative;
-                        }
-                        else if (number == 2)
-                        {
-                            param_text = String("CTUN ") + String(msb_only - 64);
-                            bidirectional = true;
-                            colourPositive = theme_.colorPositive;
-                            colourNegative = theme_.colorNegative;
-                        }
-                        else if (number == 3)
-                        {
-                            param_text = String("TUN PC ") + String(msb_only);
-                        }
-                        else if (number == 4)
-                        {
-                            param_text = String("TUN BS ") + String(msb_only);
-                        }
-                        else if (number == 6 && msb_only <= 0xF)
-                        {
-                            if (param.current_.value_ == 0)
-                            {
-                                param_text = String("MPE OFF");
-                            }
-                            else
-                            {
-                                param_text = String("MPE RANGE ") + String(msb_only);
-                            }
-                        }
-                    }
-                    
-                    drawRowText(g, param_text,
-                               state.layout.x(X_PARAM), y_offset,
-                               param_width, theme_.dataHeight(),
-                               Justification::centredRight);
-                    
-                    y_offset += theme_.labelHeight();
-                    
-                    // draw value indicator
-                    paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
-                                       bidirectional, colourPositive, colourNegative,
-                                       state.layout.x(X_PARAM), y_offset,
-                                       param_width, HEIGHT_INDICATOR + (Y_PARAM + theme_.labelHeight() + HEIGHT_INDICATOR) * std::max(2, settingsManager_->getSettings().getControlGraphHeight()));
+                    case PARAM_HRCC: name = "HRCC"; break;
+                    case PARAM_RPN: name = "RPN"; break;
+                    case PARAM_NRPN: name = "NRPN"; break;
                 }
+                drawRowText(g, name + String(" ") + output14Bit(number),
+                           state.layout.x(X_PARAM), y_offset,
+                           param_width, theme_.labelHeight(),
+                           Justification::centredLeft);
+                
+                // draw the parameter value
+                g.setColour(theme_.colorData);
+                g.setFont(theme_.fontData());
+                auto colourPositive = theme_.colorController;
+                auto colourNegative = theme_.colorController;
+                auto bidirectional = false;
+                auto param_text = output14Bit(param.current_.value_);
+                // handle standard RPN numbers and provide meaningful output for them
+                if (type == PARAM_RPN)
+                {
+                    auto msb_only = (param.current_.value_ >> 7) & 0x7F;
+                    if (number == 0)
+                    {
+                        auto param_cents = String();
+                        auto cents = param.current_.value_ & 0x7f;
+                        if (cents > 0)
+                        {
+                            param_cents = String(" ") + String(param.current_.value_ & 0x7F);
+                        }
+                        param_text = String("PB SNS ") + String(msb_only) + param_cents;
+                    }
+                    else if (number == 1)
+                    {
+                        param_text = String("FTUN ") + String(((param.current_.value_ - 8192) * 100.0) / 8192.0, 2);
+                        bidirectional = true;
+                        colourPositive = theme_.colorPositive;
+                        colourNegative = theme_.colorNegative;
+                    }
+                    else if (number == 2)
+                    {
+                        param_text = String("CTUN ") + String(msb_only - 64);
+                        bidirectional = true;
+                        colourPositive = theme_.colorPositive;
+                        colourNegative = theme_.colorNegative;
+                    }
+                    else if (number == 3)
+                    {
+                        param_text = String("TUN PC ") + String(msb_only);
+                    }
+                    else if (number == 4)
+                    {
+                        param_text = String("TUN BS ") + String(msb_only);
+                    }
+                    else if (number == 6 && msb_only <= 0xF)
+                    {
+                        if (param.current_.value_ == 0)
+                        {
+                            param_text = String("MPE OFF");
+                        }
+                        else
+                        {
+                            param_text = String("MPE RANGE ") + String(msb_only);
+                        }
+                    }
+                }
+                
+                drawRowText(g, param_text,
+                           state.layout.x(X_PARAM), y_offset,
+                           param_width, theme_.dataHeight(),
+                           Justification::centredRight);
+                
+                y_offset += theme_.labelHeight();
+                
+                // draw value indicator
+                paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
+                                   bidirectional, colourPositive, colourNegative,
+                                   state.layout.x(X_PARAM), y_offset,
+                                   param_width, HEIGHT_INDICATOR + (Y_PARAM + theme_.labelHeight() + HEIGHT_INDICATOR) * std::max(2, settingsManager_->getSettings().getControlGraphHeight()));
             }
         }
         
@@ -1066,7 +555,7 @@ struct DevicePainter
     }
     
     /** Paints Note On/Off and Poly Pressure rows. */
-    int paintNotes(Graphics& g, ChannelPaintState& state, ActiveChannel& channel)
+    int paintNotes(Graphics& g, ChannelPaintState& state, const ActiveChannel& channel)
     {
         int y_offset = -1;
         
@@ -1079,18 +568,10 @@ struct DevicePainter
                 auto& note_off = notes.noteOff_[i];
                 
                 auto note_on_expired = isExpired(state.time_, note_on.current_.time_);
-                auto note_off_expired = isExpired(state.time_, note_off.current_.time_);
-                auto pressure = model.graphSnapshot(note_on.polyPressure_);
+                const auto& pressure = note_on.polyPressure_;
                 auto polypressure_expired = isExpired(state.time_, pressure.current_.time_);
                 if (!note_on_expired || !polypressure_expired)
                 {
-                    if (!note_on_expired && note_off_expired)
-                    {
-                        channel.time_ = state.time_;
-                        note_on.current_.time_ = state.time_;
-                        notes.time_ = state.time_;
-                    }
-                    
                     if (y_offset == -1)
                     {
                         y_offset = state.offset_;
@@ -1237,11 +718,11 @@ struct DevicePainter
     }
     
     /** Paints CC (control change) rows and visualizations. */
-    int paintControlChanges(Graphics& g, ChannelPaintState& state, ActiveChannel& channel)
+    int paintControlChanges(Graphics& g, ChannelPaintState& state, const ActiveChannel& channel)
     {
         int y_offset = -1;
         
-        auto pressure = model.graphSnapshot(channel.channelPressure_);
+        const auto& pressure = channel.channelPressure_;
         if (!isExpired(state.time_, pressure.current_.time_))
         {
             paintControlChangeEntry(g, state, y_offset, String("CP"), pressure);
@@ -1252,7 +733,7 @@ struct DevicePainter
         {
             for (int i = 0; i < 128; ++i)
             {
-                auto cc = model.graphSnapshot(control_changes.controlChange_[i]);
+                const auto& cc = control_changes.controlChange_[i];
                 if (!isExpired(state.time_, cc.current_.time_))
                 {
                     paintControlChangeEntry(g, state, y_offset, String("CC ") + output7Bit(i), cc);
@@ -1264,7 +745,7 @@ struct DevicePainter
     }
     
     /** Paints a single CC or Pressure row. */
-    void paintControlChangeEntry(Graphics& g, ChannelPaintState& state, int& yOffset, const String& label, ChannelMessage& message)
+    void paintControlChangeEntry(Graphics& g, ChannelPaintState& state, int& yOffset, const String& label, const ChannelMessage& message)
     {
         if (yOffset == -1)
         {
@@ -1300,7 +781,7 @@ struct DevicePainter
     }
     
     /** Paints mini-graph/bar for current value/history. */
-    void paintVisualization(Graphics& g, ChannelPaintState& state, int& yOffset, ChannelMessage& message, int centerValue, int maxValue,
+    void paintVisualization(Graphics& g, ChannelPaintState& state, int& yOffset, const ChannelMessage& message, int centerValue, int maxValue,
                             bool bidirectional, Colour colourPositive, Colour colourNegative, int graphLeft, int graphTop, int graphWidth, int graphHeight)
     {
         // Message is a row snapshot. Clip in the renderer, without mutating live history.
@@ -1371,7 +852,7 @@ struct DevicePainter
         }
     }
     
-    void paintGraphEntry(Graphics& g, TimedValue& tv, int64 graph_t, int& graphTotalWidth, int centerValue, int maxValue,
+    void paintGraphEntry(Graphics& g, const TimedValue& tv, int64 graph_t, int& graphTotalWidth, int centerValue, int maxValue,
                          bool bidirectional, Colour colourPositive, Colour colourNegative, int graphLeft, int graphTop, int graphWidth, int graphHeight)
     {
         auto graph_right = graphLeft + graphWidth;
@@ -1414,7 +895,7 @@ struct DevicePainter
         }
     }
     
-    bool isExpired(const Time& currentTime, Time& messageTime)
+    bool isExpired(const Time& currentTime, const Time& messageTime)
     {
         if (messageTime.toMilliseconds() == 0)
         {
@@ -1482,7 +963,19 @@ struct DevicePainter
     
 };
 
-struct MidiDeviceComponent::Pimpl : public MidiInputCallback
+// This listener outlives the input and has no reference to its component.
+struct DeviceInput final : MidiInputCallback
+{
+    MidiDisplayQueue queue;
+    void handleIncomingMidiMessage(MidiInput*, const MidiMessage& msg) override
+    {
+        const auto token = queue.session();
+        queue.push(token, msg.getRawData(), msg.getRawDataSize(),
+                   msg.getTimeStamp(), Time::currentTimeMillis());
+    }
+};
+
+struct MidiDeviceComponent::Pimpl
 {
     MidiDeviceComponent* const owner_;
     SettingsManager* const settingsManager_;
@@ -1491,13 +984,18 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     DeviceState model;
     DevicePainter painter { model, owner_, settingsManager_, theme_, {}, 0 };
     Time lastRender_;
+    std::unique_ptr<DeviceInput> input_;
+    MidiDisplayQueue* queue_ = nullptr;
+    MidiDisplayQueue::Token session_ = 0;
     std::unique_ptr<MidiInput> midiIn_;
 
-    Pimpl(MidiDeviceComponent* owner, SettingsManager* manager, const String& name) :
+    Pimpl(MidiDeviceComponent* owner, SettingsManager* manager, const String& name, MidiDisplayQueue* queue) :
     owner_(owner),
     settingsManager_(manager),
     theme_(manager->getSettings().getTheme()),
-    deviceInfo_({ name, ""})
+    deviceInfo_({ name, ""}),
+    queue_(queue),
+    session_(queue ? queue->attach() : 0)
     {
     }
     
@@ -1505,9 +1003,12 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     owner_(owner),
     settingsManager_(manager),
     theme_(manager->getSettings().getTheme()),
-    deviceInfo_(info)
+    deviceInfo_(info),
+    input_(std::make_unique<DeviceInput>()),
+    queue_(&input_->queue),
+    session_(queue_->attach())
     {
-        auto midi_input = MidiInput::openDevice(info.identifier, this);
+        auto midi_input = MidiInput::openDevice(info.identifier, input_.get());
         if (midi_input != nullptr)
         {
             midi_input->start();
@@ -1518,27 +1019,43 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
 #endif
     }
     
-    ~Pimpl() override { midiIn_.reset(); }
-
-    void handleIncomingMidiMessage(MidiInput* source, const MidiMessage& msg) override
+    ~Pimpl()
     {
-        model.handleIncomingMidiMessage(source, msg);
+        if (queue_) queue_->detach(session_);
+        if (midiIn_) midiIn_->stop();
+        midiIn_.reset();
+    }
+
+    void drain()
+    {
+        if (queue_ && !queue_->drain(session_, [this](const DisplayEvent& e) { model.apply(e); }))
+            model.resetChannelData();
     }
 
     int getStandardWidth() const { return sm::getStandardWidth(); }
     int getVisibleHeight() const { return painter.getVisibleHeight(); }
     void resized() { model.dirty_ = true; }
-    void setPaused(bool paused) { model.setPaused(paused); }
-    void resetChannelData() { model.resetChannelData(); }
-    void paint(Graphics& g) { painter.paint(g, deviceInfo_, midiIn_ != nullptr); }
+    void setPaused(bool paused) { drain(); model.setPaused(paused); }
+    void resetChannelData()
+    {
+        if (queue_ && queue_->session() == session_) session_ = queue_->attach();
+        model.resetChannelData();
+        painter.channelOrder_.clear();
+    }
+    void paint(Graphics& g)
+    {
+        model.prepareFrame(Time::getCurrentTime(), settingsManager_->getSettings().getTimeoutDelay());
+        painter.paint(g, deviceInfo_, midiIn_ != nullptr);
+    }
 
     void render()
     {
         const auto t = Time::getCurrentTime();
         
-        bool expected = true;
-        if (model.dirty_.compare_exchange_strong(expected, false) || (t - lastRender_).inMilliseconds() >= graphUnitMs)
+        drain();
+        if (model.dirty_ || (t - lastRender_).inMilliseconds() >= graphUnitMs)
         {
+            model.dirty_ = false;
             lastRender_ = t;
             owner_->repaint();
         }
@@ -1571,7 +1088,9 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
  */
 
 /** Constructor for a virtual or named MIDI device. */
-MidiDeviceComponent::MidiDeviceComponent(SettingsManager* manager, const String& name) : pimpl_(new Pimpl(this, manager, name)) {}
+MidiDeviceComponent::MidiDeviceComponent(SettingsManager* manager, const String& name) : MidiDeviceComponent(manager, name, nullptr) {}
+MidiDeviceComponent::MidiDeviceComponent(SettingsManager* manager, const String& name, MidiDisplayQueue* queue)
+    : pimpl_(new Pimpl(this, manager, name, queue)) {}
 /** Constructor for a MIDI device with detailed info. */
 MidiDeviceComponent::MidiDeviceComponent(SettingsManager* manager, const MidiDeviceInfo& info) : pimpl_(new Pimpl(this, manager, info)) {}
 /** Destructor. */
@@ -1594,7 +1113,11 @@ void MidiDeviceComponent::setPaused(bool p)   { pimpl_->setPaused(p); }
 void MidiDeviceComponent::resetChannelData()  { pimpl_->resetChannelData(); }
 
 /** Handles incoming MIDI message. */
-void MidiDeviceComponent::handleIncomingMidiMessage(const MidiMessage& m)   { pimpl_->handleIncomingMidiMessage(nullptr, m); };
+void MidiDeviceComponent::handleIncomingMidiMessage(const MidiMessage& m)
+{
+    if (MessageManager::getInstance()->isThisTheMessageThread())
+        pimpl_->model.apply(m, Time::getCurrentTime());
+}
 /** Accepts drag-and-drop for SVG themes. */
 bool MidiDeviceComponent::isInterestedInFileDrag(const StringArray& f)      { return pimpl_->isInterestedInFileDrag(f); }
 /** Handles dropped files (e.g. SVG theme import). */

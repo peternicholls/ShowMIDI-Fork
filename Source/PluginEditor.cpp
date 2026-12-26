@@ -43,9 +43,9 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     owner_(owner),
     audioProcessor_(p)
     {
-        Desktop::getInstance().setDefaultLookAndFeel(&lookAndFeel_);
+        owner_->setLookAndFeel(&lookAndFeel_);
         
-        midiDevice_ = std::make_unique<MidiDeviceComponent>(this, "ShowMIDI");
+        midiDevice_ = std::make_unique<MidiDeviceComponent>(this, "ShowMIDI", &p->displayQueue());
         layout_ = std::make_unique<MainLayoutComponent>(this, this, MainLayoutType::layoutPlugin, midiDevice_.get());
         
         owner_->setResizable(true, true);
@@ -72,6 +72,11 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     ~Pimpl()
     {
         stopTimer(RenderDevices);
+        stopTimer(GrabKeyboardFocus);
+        // Unregister sidebar listeners while their lists still exist.
+        layout_.reset();
+        midiDevice_.reset();
+        owner_->setLookAndFeel(nullptr);
     }
     
     void handleIncomingMidiMessage(const MidiMessage& msg)
@@ -206,7 +211,10 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Pimpl)
 };
 
-ShowMIDIPluginAudioProcessorEditor::ShowMIDIPluginAudioProcessorEditor(ShowMIDIPluginAudioProcessor* p) : AudioProcessorEditor(p), pimpl_(new Pimpl(this, p)) {
+ShowMIDIPluginAudioProcessorEditor::ShowMIDIPluginAudioProcessorEditor(ShowMIDIPluginAudioProcessor* p) : AudioProcessorEditor(p)
+{
+    // JUCE can synchronously call resized() while Pimpl configures the owner.
+    pimpl_ = std::make_unique<Pimpl>(this, p);
 }
 
 ShowMIDIPluginAudioProcessorEditor::~ShowMIDIPluginAudioProcessorEditor() = default;

@@ -89,14 +89,12 @@ namespace showmidi
     {
         ScopedNoDenormals noDenormals;
         
+        const auto session = displayQueue_.session();
+        if (!session || midiMessages.isEmpty()) return;
+        const auto arrival = Time::currentTimeMillis();
         for (const MidiMessageMetadata metadata : midiMessages)
-        {
-            auto editor = (ShowMIDIPluginAudioProcessorEditor*)getActiveEditor();
-            if (editor != nullptr)
-            {
-                editor->handleIncomingMidiMessage(metadata.getMessage());
-            }
-        }
+            displayQueue_.push(session, metadata.data, metadata.numBytes,
+                               metadata.samplePosition, arrival);
     }
     
     bool ShowMIDIPluginAudioProcessor::hasEditor() const

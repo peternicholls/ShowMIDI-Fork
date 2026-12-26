@@ -20,6 +20,7 @@
 #include <JuceHeader.h>
 
 #include "PluginSettings.h"
+#include "MidiDisplayQueue.h"
 
 namespace showmidi
 {
@@ -55,7 +56,10 @@ namespace showmidi
         
         PluginSettings& getSettings();
         
+        MidiDisplayQueue& displayQueue() noexcept { return displayQueue_; }
+
     private:
+        MidiDisplayQueue displayQueue_;
         PluginSettings settings_;
         
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShowMIDIPluginAudioProcessor)

@@ -56,6 +56,7 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
         SMApp.getMidiDevicesListeners().remove(this);
         
         stopTimer(RenderDevices);
+        stopTimer(GrabKeyboardFocus);
         
         {
             ScopedLock g(midiDevicesLock_);
