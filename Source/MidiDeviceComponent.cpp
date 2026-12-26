@@ -217,7 +217,8 @@ struct DevicePainter
         auto show_continue = !isExpired(state.time_, clock.timeContinue_);
         auto show_stop = !isExpired(state.time_, clock.timeStop_);
         auto show_transport = show_start || show_continue || show_stop;
-        auto show_clock = show_bpm || show_transport;
+        auto show_spp = !isExpired(state.time_, clock.timeSpp_);
+        auto show_clock = show_bpm || show_spp || show_transport;
         if (!show_clock)
         {
             return;
@@ -255,6 +256,22 @@ struct DevicePainter
             state.offset_ += state.labelHeight;
         }
         
+        if (show_spp)
+        {
+            g.setColour(theme_.colorController);
+            g.setFont(state.labelFont);
+            drawRowText(g, "SPP", state.layout.x(X_PARAM), state.offset_, clock_width,
+                        state.labelHeight, Justification::centredLeft);
+            g.setColour(theme_.colorData);
+            g.setFont(state.dataFont);
+            const bool compact = clock_width < state.layout.x(110);
+            if (compact) state.offset_ += state.labelHeight;
+            drawRowText(g, clock.songPosition(), state.layout.x(compact ? X_CLOCK : X_PARAM), state.offset_,
+                        compact ? state.layout.rowWidthFrom(X_CLOCK, X_CLOCK_BPM) : clock_width,
+                        state.dataHeight, Justification::centredRight);
+            state.offset_ += state.labelHeight;
+        }
+
         // draw transport
         if (show_transport)
         {
@@ -987,7 +1004,7 @@ struct DevicePainter
     
     String outputBpm(double bpm)
     {
-        return String(bpm, config::bpmDecimals);
+        return String(roundToInt(bpm));
     }
     
 };
@@ -1129,7 +1146,12 @@ int MidiDeviceComponent::getStandardWidth() const   { return pimpl_->getStandard
 /** Returns visible height of this device's UI. */
 int MidiDeviceComponent::getVisibleHeight() const   { return pimpl_->getVisibleHeight(); }
 
-/** Repaints the device UI. */
+Time MidiDeviceComponent::getLastActivityTime() const { return pimpl_->model.lastActivity_; }
+void MidiDeviceComponent::retryInput()
+{
+    if (pimpl_->input_ && !pimpl_->midiIn_)
+        pimpl_->midiIn_ = StandaloneMidiInput::open(pimpl_->deviceInfo_.identifier, *pimpl_->input_);
+}
 void MidiDeviceComponent::render()            { pimpl_->render(); }
 /** Paints the UI for this device. */
 void MidiDeviceComponent::paint(Graphics& g)  { pimpl_->paint(g); }

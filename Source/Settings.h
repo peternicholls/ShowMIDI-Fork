@@ -1,6 +1,6 @@
 /*
  * This file is part of ShowMIDI.
- * Copyright (command) 2023 Uwyn LLC.  https://www.uwyn.com
+ * Copyright (c) 2023 Uwyn LLC.  https://www.uwyn.com
  *
  * ShowMIDI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -100,23 +100,27 @@ namespace showmidi
         static_assert(queueCapacity > 0 && (queueCapacity & (queueCapacity - 1)) == 0);
         static_assert(sysexPreviewBytes >= 2 && sysexBytesPerRow > 0 && parserInitialBytes > 0);
 
+        inline constexpr int activityLitMs = 300, activityRefreshMs = 100;
+        inline constexpr int idleTimeoutMultiplier = 2;
+
+        constexpr bool activeColumn(std::int64_t last, std::int64_t now, int timeout)
+        {
+            return last != 0 && (timeout == timeoutNever || now - last <= timeout * idleTimeoutMultiplier * 1000);
+        }
+
         // MIDI clock smoothing and display.
-        inline constexpr std::size_t clockWindow = 48, minClockSamples = 5;
-        inline constexpr std::size_t clockReadySamples = clockWindow / 2 + 1;
-        inline constexpr double clockTolerance = 0.01;
+        inline constexpr std::size_t clockWindow = 48;
+        inline constexpr std::size_t clockReadySamples = clockWindow * 3 / 4;
+        inline constexpr double clockTolerance = 0.15;
         inline constexpr double minBpm = 20.0, maxBpm = 360.0;
         inline constexpr double bpmUpdateSeconds = 0.5;
-        inline constexpr int bpmDecimals = 1;
+        inline constexpr double clockGapSeconds = 2.0, clockJumpWindow = 1.5;
+        inline constexpr double clockJumpBpm = 4.0, clockJumpFraction = 0.03;
+        inline constexpr double clockCorrection = 0.35, clockCorrectionSeconds = 0.35;
+        inline constexpr double clockHysteresis = 0.75, clockHoldSeconds = 0.6;
         static_assert(clockTolerance > 0 && bpmUpdateSeconds >= 0);
-        static_assert(minClockSamples >= 2 && minClockSamples <= clockWindow);
-        static_assert(minBpm > 0 && minBpm < maxBpm && bpmDecimals >= 0 && bpmDecimals <= 6);
-        constexpr double decimalScale(int places)
-        {
-            double scale = 1;
-            for (int i = 0; i < places; ++i) scale *= 10;
-            return scale;
-        }
-        inline constexpr double bpmScale = decimalScale(bpmDecimals);
+        static_assert(clockReadySamples >= 2 && clockReadySamples < clockWindow);
+        static_assert(minBpm > 0 && minBpm < maxBpm);
     }
 
     // Graph columns and retained samples, including the predecessor at the left edge.
@@ -145,6 +149,9 @@ namespace showmidi
         inline static constexpr char TIMEOUT_DELAY[] = "timeoutDelay";
         inline static constexpr char WINDOW_POSITION[] = "windowPosition";
         inline static constexpr char CONTROL_GRAPH_HEIGHT[] = "controlGraphHeight";
+        inline static constexpr char MIDI_DEVICE_PINNED_PREFIX[] = "midiDevice:pinned:";
+        inline static constexpr char SIDEBAR_EXPANDED[] = "sidebarExpanded";
+        inline static constexpr char AUTO_HIDE_INACTIVE_DEVICES[] = "autoHideInactiveDevices";
         inline static constexpr char MIDI_DEVICE_VISIBLE_PREFIX[] = "midiDevice:visible:";
         inline static constexpr char THEME[] = "theme";
 
@@ -177,6 +184,16 @@ namespace showmidi
 
         virtual bool isMidiDeviceVisible(const juce::String&) = 0;
         virtual void setMidiDeviceVisible(const juce::String&, bool) = 0;
+
+        virtual bool isMidiDevicePinned(const juce::String&) = 0;
+        virtual void setMidiDevicePinned(const juce::String&, bool) = 0;
+
+        virtual bool isSidebarExpanded() = 0;
+        virtual void setSidebarExpanded(bool) = 0;
+
+        virtual bool isAutoHideInactiveDevices() = 0;
+        virtual void setAutoHideInactiveDevices(bool) = 0;
+
     };
 }
 
@@ -191,7 +208,7 @@ namespace showmidi::layout
     inline constexpr bool macDesktop = false;
 #endif
     inline constexpr int COLUMN_GAP = 6;
-    inline constexpr int MIN_EDITOR_HEIGHT = 120;
+    inline constexpr int MIN_EDITOR_HEIGHT = 180;
     inline constexpr int MIN_CONTROLLER_WIDTH = macDesktop ? 88 : 16;
     inline constexpr int EMPTY_MARGIN = 23, EMPTY_TOP = 24;
     inline constexpr int PARAM_LABEL_PERCENT = 40, PARAM_VALUE_GAP = 2;
@@ -232,6 +249,9 @@ namespace showmidi::layout
 
     // Settings button position
     inline constexpr int SIDEBAR_X_SETTINGS = 12;
+    inline constexpr int SIDEBAR_Y_SETTINGS_COLLAPSED = 112;
+    inline constexpr int SIDEBAR_Y_ACTIVITY = 150;
+    inline constexpr int ACTIVITY_DOT_SIZE = 6;
     inline constexpr int SIDEBAR_Y_SETTINGS = 11;
 
     // Play button positions

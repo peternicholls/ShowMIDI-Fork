@@ -50,4 +50,53 @@ int main()
     state->resetChannelData();
     assert(state->channels_.sysex_.length_ == 0);
     assert(state->pausedChannels_.channel_[0].notes_.noteOn_[60].current_.value_ == 0);
+
+    assert(state->lastActivity_.toMilliseconds() == 0);
+    assert(!config::activeColumn(0, 1000, config::timeoutNever));
+    assert(config::activeColumn(1000, 5000, 2));
+    assert(!config::activeColumn(1000, 5001, 2));
+    assert(config::activeColumn(1000, 90000, config::timeoutNever));
+    state->setPaused(false);
+    for (const auto& sample : { std::pair<int, const char*>{0, "1.1.1"}, {21, "2.2.2"}, {16383, "1024.4.4"} })
+    {
+        auto msg = MidiMessage::songPositionPointer(sample.first);
+        queue.push(token, msg.getRawData(), msg.getRawDataSize(), 0, 1100);
+        flush();
+        assert(state->channels_.clock_.songPosition() == sample.second);
+    }
+    const std::uint8_t malformed[] {0xf2, 0xff, 0};
+    queue.push(token, malformed, 2, 0, 1150);
+    queue.push(token, malformed, 3, 0, 1151);
+    flush();
+    assert(state->channels_.clock_.spp_ == 16383);
+    state->setPaused(true);
+    state->apply(MidiMessage::songPositionPointer(1), Time(1200));
+    assert(state->pausedChannels_.clock_.spp_ == 16383);
+    state->resetChannelData();
+    assert(state->pausedChannels_.clock_.timeSpp_ == Time());
+    state->setPaused(false);
+    double seconds = 0;
+    auto ticks = [&](double bpm, int n)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            seconds += 60.0 / (24 * bpm);
+            auto msg = MidiMessage::midiClock();
+            msg.setTimeStamp(seconds + (i % 2 ? 0.0002 : -0.0002));
+            state->apply(msg, Time(2000 + roundToInt(seconds * 1000)));
+        }
+    };
+    ticks(120, 96);
+    assert(state->channels_.clock_.bpm_ == 120);
+    ticks(121, 12);
+    assert(state->channels_.clock_.bpm_ == 120);
+    ticks(121, 240);
+    assert(state->channels_.clock_.bpm_ == 121);
+    ticks(90, 60);
+    assert(state->channels_.clock_.bpm_ == 90);
+    state->apply(MidiMessage::midiStop(), Time(12000));
+    assert(state->midiTimeStamps_.empty());
+    state->apply(MidiMessage::midiContinue(), Time(12001));
+    ticks(144, 60);
+    assert(state->channels_.clock_.bpm_ == 144);
 }

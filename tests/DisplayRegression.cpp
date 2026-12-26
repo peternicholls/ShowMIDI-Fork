@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "PluginProcessor.h"
+#include "DeviceState.h"
+#include "SettingsComponent.h"
 #include "MidiDeviceComponent.h"
 #include "DpiScaling.h"
 #include <cstdint>
@@ -28,6 +30,48 @@ MidiDeviceComponent* findDevice(Component& component)
         if (auto* device = findDevice(*child))
             return device;
     return nullptr;
+}
+
+SettingsComponent* findSettings(Component& component)
+{
+    if (auto* settings = dynamic_cast<SettingsComponent*>(&component)) return settings;
+    for (auto* child : component.getChildren())
+        if (auto* settings = findSettings(*child)) return settings;
+    return nullptr;
+}
+
+void checkHostClock()
+{
+    ShowMIDIPluginAudioProcessor processor;
+    processor.prepareToPlay(48000, 512);
+    auto& queue = processor.displayQueue();
+    const auto token = queue.attach();
+    auto state = std::make_unique<DeviceState>();
+    AudioBuffer<float> audio(2, 512);
+    audio.clear();
+    int next = 0, received = 0;
+    for (int start = 0; start < 480000; start += 512)
+    {
+        MidiBuffer midi;
+        if (next < start + 512 && next < 480000)
+        {
+            midi.addEvent(MidiMessage::midiClock(), next - start);
+            next += 1000;
+        }
+        const auto original = midi.data;
+        processor.processBlock(audio, midi);
+        require(midi.data == original, "clock changed host MIDI");
+        require(queue.drain(token, [&](const DisplayEvent& e)
+        {
+            require(std::abs(e.timestamp - received / 48.0) < 1e-8, "clock time across blocks");
+            ++received;
+            state->apply(e);
+        }), "clock queue overflow");
+    }
+    require(received == 480 && state->channels_.clock_.bpm_ == 120, "120 BPM through host blocks");
+    queue.detach(token);
+    processor.releaseResources();
+    std::cout << "480 ticks across 512-sample blocks at 48 kHz yielded 120 BPM" << std::endl;
 }
 
 uint64_t fingerprint(const Image& image)
@@ -120,6 +164,23 @@ private:
        #if JUCE_MAC
         require(std::abs(window_.backingScale - display->scale) < 0.01, "wrong window backing scale");
        #endif
+        const auto initialWidth = editor_->getWidth();
+        auto* panel = findSettings(*editor_);
+        require(panel && !panel->isVisible(), "settings initially closed");
+        panel->setVisible(true);
+        require(editor_->getWidth() > initialWidth && panel->isShowing(), "settings column opens");
+        device_->handleIncomingMidiMessage(MidiMessage::songPositionPointer(16383));
+        save(editor_->createComponentSnapshot(editor_->getLocalBounds()), "settings-" + String(index));
+        auto* scroll = panel->findParentComponentOfClass<Viewport>();
+        require(scroll && scroll->getViewedComponent() == panel, "settings viewport");
+        const auto initialHeight = editor_->getHeight();
+        editor_->setSize(editor_->getWidth(), 220);
+        scroll->setViewPosition(0, panel->getHeight());
+        require(scroll->getViewPositionY() > 0, "short editor can scroll settings");
+        scroll->setViewPosition(0, 0);
+        editor_->setSize(editor_->getWidth(), initialHeight);
+        panel->setVisible(false);
+        require(editor_->getWidth() == initialWidth, "closing settings restores width");
         device_->resetChannelData();
         device_->handleIncomingMidiMessage(MidiMessage::midiStart());
         for (int i = 0; i < 12; ++i)
@@ -197,6 +258,7 @@ private:
 int main(int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
+    checkHostClock();
     DisplayTest test(argc > 1 ? File::getCurrentWorkingDirectory().getChildFile(argv[1]) : File());
     MessageManager::getInstance()->runDispatchLoop();
 }

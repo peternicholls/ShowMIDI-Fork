@@ -19,9 +19,17 @@ struct DeviceState
     bool dirty_ { true };
     bool paused_ { false };
     ActiveChannels channels_;
+    Time lastActivity_;
     std::deque<double> midiTimeStamps_;
+    double averageBpm_ = 0, averageTime_ = 0, jumpTime_ = 0, crossingTime_ = 0;
     Time pausedTime_;
     ActiveChannels pausedChannels_;
+
+    void resetClock()
+    {
+        midiTimeStamps_.clear();
+        averageBpm_ = averageTime_ = jumpTime_ = crossingTime_ = 0;
+    }
 
     void showTestData(MidiDeviceInfo& deviceInfo_)
     {
@@ -123,6 +131,7 @@ struct DeviceState
     void apply(const MidiMessage& msg, Time t)
     {
 
+        lastActivity_ = t;
         if (msg.isSysEx())
         {
             auto& sysex = channels_.sysex_;
@@ -136,81 +145,95 @@ struct DeviceState
 
         if (msg.isMidiClock())
         {
-            auto ts_secs = msg.getTimeStamp();
-
-            // keep a queue of MIDI clock timestamps, never exceeding config::clockWindow
-            midiTimeStamps_.push_front(ts_secs);
-            while (midiTimeStamps_.size() > config::clockWindow)
+            const double seconds = msg.getTimeStamp();
+            if (!std::isfinite(seconds)) return;
+            if (!midiTimeStamps_.empty())
             {
-                midiTimeStamps_.pop_back();
+                const auto gap = seconds - midiTimeStamps_.back();
+                if (gap == 0) return;
+                if (gap < 0 || gap > config::clockGapSeconds) resetClock();
             }
+            midiTimeStamps_.push_back(seconds);
+            if (midiTimeStamps_.size() > config::clockWindow) midiTimeStamps_.pop_front();
+            if (midiTimeStamps_.size() <= config::clockReadySamples) return;
 
-            // calculate the average across all the queued timestamps
-            // this will be used to filter out outliers
-            auto avg_ts = 0.0;
-            for (size_t i = 0; i < midiTimeStamps_.size(); i++)
+            // Reject stalled or burst-delivered intervals, never absolute timestamps.
+            const double mean = (seconds - midiTimeStamps_.front()) / (midiTimeStamps_.size() - 1);
+            double sum = 0;
+            size_t count = 0;
+            for (size_t i = 1; i < midiTimeStamps_.size(); ++i)
             {
-                avg_ts += midiTimeStamps_[i];
-            }
-            avg_ts /= midiTimeStamps_.size();
-
-            // only keep timestamps that are within the configured tolerance of the average
-            std::vector<double> keep;
-            for (size_t i = 0; i < midiTimeStamps_.size(); i++)
-            {
-                if (fabs(avg_ts - midiTimeStamps_[i]) < avg_ts * config::clockTolerance)
+                const double interval = midiTimeStamps_[i] - midiTimeStamps_[i - 1];
+                if (std::abs(interval - mean) <= mean * config::clockTolerance)
                 {
-                    keep.push_back(midiTimeStamps_[i]);
+                    sum += interval;
+                    ++count;
                 }
             }
-
-            if (keep.size() >= config::minClockSamples)
+            if (count < config::clockReadySamples || sum <= 0) return;
+            const auto bpm = std::clamp(60.0 * count / (24.0 * sum), config::minBpm, config::maxBpm);
+            auto& clock = channels_.clock_;
+            const double dt = seconds - averageTime_;
+            const bool jump = std::abs(bpm - clock.bpm_) >= std::max(config::clockJumpBpm, bpm * config::clockJumpFraction);
+            if (averageTime_ == 0 || dt > config::clockGapSeconds || jump)
             {
-                auto sum = 0.0;
-                auto size = (int) keep.size() - 1;
-                for (auto i = 0; i < size; i++)
-                {
-                    sum += fabs(keep[i] - keep[i + 1]);
-                }
-                sum /= size;
-
-                if (!(sum > 0.0)) return;
-                constexpr double clocksPerQuarterNote = 24.0; // MIDI clock protocol
-                auto bpm = std::round(60.0 * config::bpmScale / sum / clocksPerQuarterNote) / config::bpmScale;
-                bpm = std::min(std::max(bpm, config::minBpm), config::maxBpm);
-
-                if (keep.size() >= config::clockReadySamples)
-                {
-                    auto& clock = channels_.clock_;
-                    if ((t - clock.timeBpm_).inSeconds() > config::bpmUpdateSeconds)
-                    {
-                        clock.timeBpm_ = t;
-                        if (fabs(clock.bpm_ - bpm) >= 1.0 / config::bpmScale)
-                        {
-                            clock.bpm_ = bpm;
-                            dirty_ = true;
-                        }
-                    }
-                }
+                averageBpm_ = bpm;
+                if (jump) jumpTime_ = seconds;
             }
+            else
+            {
+                const bool correcting = seconds - jumpTime_ < config::clockJumpWindow && std::abs(averageBpm_ - clock.bpm_) >= config::clockCorrection;
+                averageBpm_ += std::min(1.0, dt / (correcting ? config::clockCorrectionSeconds : 1.0)) * (bpm - averageBpm_);
+            }
+            averageTime_ = seconds;
+            if ((t - clock.timeBpm_).inSeconds() > config::bpmUpdateSeconds)
+            {
+                clock.timeBpm_ = t;
+                dirty_ = true;
+            }
+            // Require a sustained crossing before changing by a single BPM.
+            if (std::abs(averageBpm_ - clock.bpm_) < config::clockHysteresis)
+                crossingTime_ = 0;
+            else
+            {
+                const auto target = std::round(averageBpm_);
+                if (std::abs(target - clock.bpm_) >= 2 || (crossingTime_ != 0 && seconds - crossingTime_ >= config::clockHoldSeconds))
+                {
+                    crossingTime_ = 0;
+                    clock.bpm_ = target;
+                    clock.timeBpm_ = t;
+                    dirty_ = true;
+                }
+                else if (crossingTime_ == 0) crossingTime_ = seconds;
+            }
+            return;
+        }
+        else if (msg.isSongPositionPointer())
+        {
+            channels_.clock_.timeSpp_ = t;
+            channels_.clock_.spp_ = msg.getSongPositionPointerMidiBeat();
+            dirty_ = true;
             return;
         }
         else if (msg.isMidiStart())
         {
             channels_.clock_.timeStart_ = t;
-            midiTimeStamps_.clear();
+            resetClock();
+            dirty_ = true;
             return;
         }
         else if (msg.isMidiContinue())
         {
             channels_.clock_.timeContinue_ = t;
-            midiTimeStamps_.clear();
+            resetClock();
+            dirty_ = true;
             return;
         }
         else if (msg.isMidiStop())
         {
             channels_.clock_.timeStop_ = t;
-            midiTimeStamps_.clear();
+            resetClock();
+            dirty_ = true;
             return;
         }
 
@@ -443,6 +466,7 @@ struct DeviceState
     {
         const auto status = event.bytes[0];
         const Time arrival(event.arrivalMs);
+        lastActivity_ = arrival;
         if (status == 0xf0)
         {
             static_assert(Sysex::MAX_SYSEX_DATA == DisplayEvent::preview);
@@ -456,13 +480,13 @@ struct DeviceState
             return;
         }
         if (status < 0x80 || event.size > 3) return;
-        if (status < 0xf0)
+        if (status < 0xf0 || status == 0xf2)
         {
             const int expected = status >= 0xc0 && status < 0xe0 ? 2 : 3;
             if (event.size != expected || event.bytes[1] > 127 ||
                 (expected == 3 && event.bytes[2] > 127)) return;
         }
-        else if (status != 0xf8 && status != 0xfa && status != 0xfb && status != 0xfc)
+        else if (event.size != 1 || (status != 0xf8 && status != 0xfa && status != 0xfb && status != 0xfc))
             return;
         apply(MidiMessage(event.bytes, event.size, event.timestamp), arrival);
     }
@@ -483,7 +507,8 @@ struct DeviceState
     {
         channels_.reset();
         pausedChannels_.reset();
-        midiTimeStamps_.clear();
+        lastActivity_ = Time();
+        resetClock();
         dirty_ = true;
     }
 

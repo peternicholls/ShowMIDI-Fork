@@ -41,6 +41,8 @@ namespace showmidi
         void resized() override;
         void setPaused(bool);
         void resetChannelData();
+        Time getLastActivityTime() const;
+        void retryInput();
 
         // Synchronous message-thread injection only. Hardware uses the queue.
         void handleIncomingMidiMessage(const MidiMessage&);

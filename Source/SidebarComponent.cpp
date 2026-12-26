@@ -29,7 +29,7 @@ namespace showmidi
     SidebarListener::SidebarListener() {}
     SidebarListener::~SidebarListener() {}
 
-    struct SidebarComponent::Pimpl : public Button::Listener, public DeviceListener
+    struct SidebarComponent::Pimpl : public Button::Listener, public DeviceListener, private Timer
     {
         const int COLLAPSED_WIDTH = sm::scaled(sm::layout::SIDEBAR_COLLAPSED_WIDTH);
         const int Y_PORTLIST = sm::scaled(sm::layout::SIDEBAR_Y_PORTLIST);
@@ -57,14 +57,13 @@ namespace showmidi
             collapsedButton_->setTooltip("Hide or Show the Sidebar");
             expandedButton_->setTooltip("Hide or Show the Sidebar");
             helpButton_->setTooltip("Show the Help Window");
-            settingsButton_->setTooltip("Show the Settings Window");
+            settingsButton_->setTooltip("Toggle settings column");
             playButton_->setTooltip("Pause or Play the MIDI Data Stream [shortcut: spacebar]");
             pauseButton_->setTooltip("Pause or Play the MIDI Data Stream [shortcut: spacebar]");
             barButton_->setTooltip("Visualize Control Data as Line or Graph [shortcut: v]");
             graphButton_->setTooltip("Visualize Control Data as Line or Graph [shortcut: v]");
             resetButton_->setTooltip("Clears All Data [shortcut: backspace]");
             
-            settings_ = std::make_unique<SettingsComponent>(settingsManager_);
             about_ = std::make_unique<AboutComponent>(settingsManager_->getSettings().getTheme());
 
             collapsedButton_->addListener(this);
@@ -80,7 +79,7 @@ namespace showmidi
             owner_->addChildComponent(collapsedButton_.get());
             owner_->addChildComponent(expandedButton_.get());
             owner_->addAndMakeVisible(helpButton_.get());
-            owner_->addChildComponent(settingsButton_.get());
+            owner_->addAndMakeVisible(settingsButton_.get());
             owner_->addAndMakeVisible(playButton_.get());
             owner_->addChildComponent(pauseButton_.get());
             owner_->addChildComponent(barButton_.get());
@@ -91,7 +90,7 @@ namespace showmidi
                         
             if (sidebarType_ == SidebarType::sidebarExpandable)
             {
-                portList_ = std::make_unique<PortListComponent>(settingsManager_);
+                portList_ = std::make_unique<PortListComponent>(settingsManager_, deviceManager_);
                 
                 portViewport_ = std::make_unique<Viewport>();
                 portViewport_->setScrollOnDragMode(Viewport::ScrollOnDragMode::all);
@@ -99,23 +98,27 @@ namespace showmidi
                 portViewport_->setScrollBarThickness(sm::scaled(showmidi::layout::SCROLLBAR_THICKNESS, *owner_));
                 portViewport_->setViewedComponent(portList_.get(), false);
                 owner_->addChildComponent(portViewport_.get());
-                setExpanded(config::sidebarInitiallyExpanded);
-            }
-            else
-            {
-                settingsButton_->setVisible(true);
+                setExpanded(settingsManager_->getSettings().isSidebarExpanded());
+                startTimer(config::activityRefreshMs);
             }
         }
         
         ~Pimpl()
         {
+            stopTimer();
             deviceManager_->getDeviceListeners().remove(this);
+        }
+
+        void timerCallback() override
+        {
+            if (!expanded_ && owner_->isShowing())
+                owner_->repaint(0, sm::scaled(layout::SIDEBAR_Y_ACTIVITY, *owner_), COLLAPSED_WIDTH,
+                                sm::scaled(layout::ACTIVITY_DOT_SIZE, *owner_));
         }
 
         void setup()
         {
             owner_->getParentComponent()->addChildComponent(about_.get());
-            owner_->getParentComponent()->addChildComponent(settings_.get());
         }
         
         void updateSettings()
@@ -132,7 +135,7 @@ namespace showmidi
             }
         }
         
-        void pauseChanged(bool state)
+        void pauseChanged(bool state) override
         {
             playButton_->setVisible(!state);
             pauseButton_->setVisible(state);
@@ -144,17 +147,16 @@ namespace showmidi
             expanded_ = expanded;
             collapsedButton_->setVisible(!expanded);
             expandedButton_->setVisible(expanded);
-            settingsButton_->setVisible(expanded);
             if (portViewport_) portViewport_->setVisible(expanded);
         }
 
-        void buttonClicked(Button* button)
+        void buttonClicked(Button* button) override
         {
             if (button == collapsedButton_.get() || button == expandedButton_.get())
             {
                 setExpanded(button == collapsedButton_.get());
-                settings_->setVisible(false);
                 about_->setVisible(false);
+                settingsManager_->getSettings().setSidebarExpanded(expanded_);
                 listener_->sidebarChangedWidth();
             }
             else if (button == playButton_.get() || button == pauseButton_.get())
@@ -178,11 +180,10 @@ namespace showmidi
             else if (button == helpButton_.get())
             {
                 about_->setVisible(!about_->isVisible());
-                settings_->setVisible(false);
             }
             else if (button == settingsButton_.get())
             {
-                settings_->setVisible(!settings_->isVisible());
+                listener_->toggleSettings();
                 about_->setVisible(false);
             }
         }
@@ -246,6 +247,14 @@ namespace showmidi
             help_svg->replaceColour(Colours::black, theme.colorData);
             helpButton_->drawDrawable(g, *help_svg);
 
+            if (sidebarType_ == SidebarType::sidebarExpandable && !expanded_)
+            {
+                const auto active = (Time::getCurrentTime() - deviceManager_->getLastMidiActivity()).inMilliseconds() < config::activityLitMs;
+                g.setColour(active ? theme.colorData : theme.colorTrack);
+                const float size = sm::scaled(layout::ACTIVITY_DOT_SIZE, *owner_);
+                g.fillEllipse((owner_->getWidth() - size) / 2, sm::scaled(layout::SIDEBAR_Y_ACTIVITY, *owner_), size, size);
+            }
+
             if (settingsButton_->isVisible())
             {
                 auto settings_svg = settingsSvg_->createCopy();
@@ -262,6 +271,9 @@ namespace showmidi
             expandedButton_->setBoundsForTouch(sm::scaled(X_EXPANDED, *owner_), sm::scaled(Y_EXPANDED, *owner_),
                                               expandedSvg_->getWidth(), expandedSvg_->getHeight());
 
+            const int shift = sidebarType_ == SidebarType::sidebarFixed ? Y_PLAY_COLLAPSED - Y_SETTINGS : 0;
+            const int resetX = owner_->getWidth() - resetSvg_->getWidth() - sm::scaled(X_RESET_EXPANDED, *owner_);
+            const bool resetInRow = expanded_ && resetX >= sm::scaled(X_VISUALIZATION_EXPANDED, *owner_) + barSvg_->getWidth();
             if (expanded_)
             {
                 playButton_->setBoundsForTouch(sm::scaled(X_PLAY_EXPANDED, *owner_), sm::scaled(Y_PLAY_EXPANDED, *owner_),
@@ -276,23 +288,26 @@ namespace showmidi
                 graphButton_->setBoundsForTouch(sm::scaled(X_VISUALIZATION_EXPANDED, *owner_), sm::scaled(Y_VISUALIZATION_EXPANDED, *owner_),
                                                 graphSvg_->getWidth(), graphSvg_->getHeight());
                 
-                resetButton_->setBoundsForTouch(owner_->getWidth() - resetSvg_->getWidth() - sm::scaled(X_RESET_EXPANDED, *owner_), sm::scaled(Y_RESET_EXPANDED, *owner_),
-                                                resetSvg_->getWidth(), resetSvg_->getHeight());
             }
             else
             {
-                playButton_->setBoundsForTouch(sm::scaled(X_PLAY_COLLAPSED, *owner_), sm::scaled(Y_PLAY_COLLAPSED, *owner_),
+                playButton_->setBoundsForTouch(sm::scaled(X_PLAY_COLLAPSED, *owner_), sm::scaled(Y_PLAY_COLLAPSED - shift, *owner_),
                                                playSvg_->getWidth(), playSvg_->getHeight());
                 
-                pauseButton_->setBoundsForTouch(sm::scaled(X_PLAY_COLLAPSED, *owner_), sm::scaled(Y_PLAY_COLLAPSED, *owner_),
+                pauseButton_->setBoundsForTouch(sm::scaled(X_PLAY_COLLAPSED, *owner_), sm::scaled(Y_PLAY_COLLAPSED - shift, *owner_),
                                                 pauseSvg_->getWidth(), pauseSvg_->getHeight());
                 
-                barButton_->setBoundsForTouch(sm::scaled(X_VISUALIZATION_COLLAPSED, *owner_), sm::scaled(Y_VISUALIZATION_COLLAPSED, *owner_),
+                barButton_->setBoundsForTouch(sm::scaled(X_VISUALIZATION_COLLAPSED, *owner_), sm::scaled(Y_VISUALIZATION_COLLAPSED - shift, *owner_),
                                                barSvg_->getWidth(), barSvg_->getHeight());
                 
-                graphButton_->setBoundsForTouch(sm::scaled(X_VISUALIZATION_COLLAPSED, *owner_), sm::scaled(Y_VISUALIZATION_COLLAPSED, *owner_),
+                graphButton_->setBoundsForTouch(sm::scaled(X_VISUALIZATION_COLLAPSED, *owner_), sm::scaled(Y_VISUALIZATION_COLLAPSED - shift, *owner_),
                                                 graphSvg_->getWidth(), graphSvg_->getHeight());
                 
+            }
+            if (resetInRow)
+                resetButton_->setBoundsForTouch(resetX, sm::scaled(Y_RESET_EXPANDED, *owner_), resetSvg_->getWidth(), resetSvg_->getHeight());
+            else
+            {
                 resetButton_->setBoundsForTouch(sm::scaled(X_RESET_COLLAPSED, *owner_), owner_->getHeight() - resetSvg_->getHeight() - sm::scaled(Y_RESET_COLLAPSED, *owner_),
                                                 resetSvg_->getWidth(), resetSvg_->getHeight());
             }
@@ -300,20 +315,19 @@ namespace showmidi
             helpButton_->setBoundsForTouch(sm::scaled(X_HELP, *owner_), owner_->getHeight() - helpSvg_->getHeight() - sm::scaled(Y_HELP, *owner_),
                                           helpSvg_->getWidth(), helpSvg_->getHeight());
             
-            settingsButton_->setBoundsForTouch(owner_->getWidth() - expandedSvg_->getWidth() - sm::scaled(X_SETTINGS, *owner_), sm::scaled(Y_SETTINGS, *owner_),
+            settingsButton_->setBoundsForTouch(owner_->getWidth() - settingsSvg_->getWidth() - sm::scaled(X_SETTINGS, *owner_),
+                                              sm::scaled(expanded_ ? Y_SETTINGS : layout::SIDEBAR_Y_SETTINGS_COLLAPSED - shift, *owner_),
                                               settingsSvg_->getWidth(), settingsSvg_->getHeight());
 
             if (portViewport_.get())
             {
-                portViewport_->setBounds(0, Y_PORTLIST, getActiveWidth(), owner_->getHeight() - Y_PORTLIST - PORTLIST_BOTTOM_MARGIN);
+                portViewport_->setBounds(0, Y_PORTLIST, getActiveWidth(), owner_->getHeight() - Y_PORTLIST - PORTLIST_BOTTOM_MARGIN - (resetInRow ? 0 : sm::scaled(Y_RESET_COLLAPSED - Y_HELP, *owner_)));
                 portList_->setSize(getActiveWidth() - portViewport_->getScrollBarThickness(), std::max(portViewport_->getHeight(), portList_->getVisibleHeight()));
             }
             
             about_->updateDimensions();
             about_->setTopLeftPosition(owner_->getWidth() + sm::scaled(X_SETTINGS, *owner_), owner_->getHeight() - sm::scaled(Y_SETTINGS, *owner_) - about_->getHeight());
 
-            settings_->updateDimensions();
-            settings_->setTopLeftPosition(owner_->getWidth() + sm::scaled(X_SETTINGS, *owner_), sm::scaled(Y_SETTINGS, *owner_));
         }
         
         int getActiveWidth()
@@ -357,7 +371,6 @@ namespace showmidi
         std::unique_ptr<PaintedButton> resetButton_;
         std::unique_ptr<Viewport> portViewport_;
         std::unique_ptr<PortListComponent> portList_;
-        std::unique_ptr<SettingsComponent> settings_;
         std::unique_ptr<AboutComponent> about_;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Pimpl)

@@ -1,6 +1,6 @@
 /*
  * This file is part of ShowMIDI.
- * Copyright (command) 2023 Uwyn LLC.  https://www.uwyn.com
+ * Copyright (c) 2023 Uwyn LLC.  https://www.uwyn.com
  *
  * ShowMIDI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -54,8 +54,14 @@ namespace showmidi
 #if JUCE_IOS
                 mainWindow_->updatePosition();
 #else
-                width += mainWindow_->getSidebarWidth();
+                width += mainWindow_->getDevicesX();
                 mainWindow_->setSize(width, mainWindow_->getHeight());
+                // the window frame changes now but JUCE only redraws on the next vblank,
+                // which shows a frame of stretched old contents
+                if (auto peer = mainWindow_->getPeer())
+                {
+                    peer->performAnyPendingRepaintsNow();
+                }
 #endif
             }
         }

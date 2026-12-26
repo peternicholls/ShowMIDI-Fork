@@ -73,7 +73,7 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
         
         {
             ScopedLock guard(midiDevicesLock_);
-            if (midiDevices_.size() == 0)
+            if (shown_.isEmpty())
             {
                 g.setColour(theme.colorBackground);
                 g.fillRect(Rectangle<int>(showmidi::layout::MIDI_DEVICE_SPACING, 0, getStandardWidth(), owner_->getHeight()));
@@ -81,7 +81,9 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
                 g.setFont(theme.fontLabel());
                 g.setColour(theme.colorData);
                 
-                g.drawMultiLineText("No MIDI devices are visible.\n\n"
+                g.drawMultiLineText(SMApp.getSettings().isAutoHideInactiveDevices() && !known_.isEmpty()
+                                    ? "No active MIDI devices. Send MIDI to a visible port or pin it in the sidebar."
+                                    : "No MIDI devices are visible.\n\n"
                                     "Either no devices are connected, or all connected devices are hidden in the settings.",
                                     showmidi::layout::MIDI_DEVICE_SPACING + sm::scaled(layout::EMPTY_MARGIN),
                                     sm::scaled(layout::EMPTY_TOP), getStandardWidth() - sm::scaled(2 * layout::EMPTY_MARGIN));
@@ -148,138 +150,101 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
         }
     }
     
-    void renderDevices()
+    void renderDevices(bool refreshLayout = false)
     {
-        ScopedLock g(midiDevicesLock_);
-        
-        auto height = owner_->getParentHeight();
-        for (HashMap<const String, MidiDeviceComponent*>::Iterator i(midiDevices_); i.next();)
-        {
-            auto c = i.getValue();
-            c->render();
-            height = std::max(height, c->getVisibleHeight());
-        }
-        
-        int deviceWidth = getStandardWidth();
-        auto width = std::max(owner_->getParentWidth(), midiDevices_.size() * (deviceWidth + showmidi::layout::MIDI_DEVICE_SPACING) - showmidi::layout::MIDI_DEVICE_SPACING);
-        owner_->setSize(width, height);
-        
-        for (HashMap<const String, MidiDeviceComponent*>::Iterator i(midiDevices_); i.next();)
-        {
-            i.getValue()->setSize(i.getValue()->getStandardWidth(), height);
-        }
-    }
-    
-    void refreshMidiDevices() override
-    {
+        ScopedLock guard(midiDevicesLock_);
         auto& settings = SMApp.getSettings();
-        
-        ScopedLock g(midiDevicesLock_);
-        
-        Array<MidiDeviceInfo> devices;
-        if (!readMidiInputs(devices)) return;
-        
-        MidiDeviceInfoComparator comparator;
-        devices.sort(comparator);
-        
-        // detect the previous devices that have now disappeared
-        Array<String> devices_to_remove;
-        for (HashMap<const String, MidiDeviceComponent*>::Iterator it(midiDevices_); it.next();)
+        const auto now = Time::getCurrentTime();
+        const auto autoHide = settings.isAutoHideInactiveDevices();
+        const auto timeout = settings.getTimeoutDelay();
+        StringArray next;
+        int height = owner_->getParentHeight();
+        for (const auto& info : known_)
         {
-            auto identifier = it.getKey();
-            bool found = false;
-            for (int i = 0; i < devices.size(); ++i)
-            {
-                if (devices[i].identifier == identifier && settings.isMidiDeviceVisible(identifier))
-                {
-                    found = true;
-                    break;
-                }
-            }
-            
-            if (!found)
-            {
-                devices_to_remove.add(identifier);
-            }
+            const auto& id = info.identifier;
+            auto* device = midiDevices_[id];
+            // Drain even while hidden, otherwise an idle device could never reappear.
+            device->render();
+            if (!settings.isMidiDeviceVisible(id)) continue;
+            const auto last = device->getLastActivityTime();
+            if (autoHide && !settings.isMidiDevicePinned(id)
+                && !config::activeColumn(last.toMilliseconds(), now.toMilliseconds(), timeout)) continue;
+            next.add(id);
+            height = std::max(height, device->getVisibleHeight());
         }
-        
-        // check if all the devices are already present
-        bool new_devices_preset = false;
-        for (int i = 0; i < devices.size(); ++i)
+
+        const auto width = getStandardWidth();
+        const auto step = width + layout::MIDI_DEVICE_SPACING;
+        if (refreshLayout || next != shown_)
         {
-            auto identifier = devices[i].identifier;
-            if (!midiDevices_.contains(identifier) && settings.isMidiDeviceVisible(identifier))
+            for (const auto& id : shown_)
+                if (!next.contains(id))
+                    if (auto* device = midiDevices_[id]) owner_->removeChildComponent(device);
+            const bool countChanged = shown_.size() != next.size();
+            shown_ = next;
+            int x = layout::MIDI_DEVICE_SPACING;
+            for (const auto& id : shown_)
             {
-                new_devices_preset = true;
-                break;
+                auto* device = midiDevices_[id];
+                device->setBounds(x, 0, width, height);
+                owner_->addAndMakeVisible(device);
+                x += step;
             }
+            owner_->repaint();
+            if (countChanged) triggerAsyncUpdate();
         }
-        
-        if (devices_to_remove.size() > 0 || new_devices_preset)
-        {
-            owner_->removeAllChildren();
-            
-            // remove the devices that disappeared
-            for (int i = 0; i < devices_to_remove.size(); ++i)
-            {
-                auto identifier = devices_to_remove[i];
-                auto component = midiDevices_.getReference(identifier);
-                delete component;
-                
-                midiDevices_.remove(identifier);
-            }
-            
-            // create the new devices and reuse the existing ones
-            // lay them out in alpabetical order
-            int position = 0;
-            for (int i = 0; i < devices.size(); ++i)
-            {
-                auto info = devices[i];
-                if (!devices_to_remove.contains(info.identifier) && settings.isMidiDeviceVisible(info.identifier))
-                {
-                    MidiDeviceComponent* component = midiDevices_.getReference(info.identifier);
-                    if (component == nullptr)
-                    {
-                        component = new MidiDeviceComponent(&SMApp, info);
-                        component->setPaused(paused_);
-                        midiDevices_.set(info.identifier, component);
-                    }
-                    
-                    component->setBounds(showmidi::layout::MIDI_DEVICE_SPACING + position++ * (component->getStandardWidth() + showmidi::layout::MIDI_DEVICE_SPACING), 0,
-                                         component->getStandardWidth(), owner_->getParentHeight());
-                    
-                    owner_->addAndMakeVisible(component);
-                }
-            }
-            
-            triggerAsyncUpdate();
-        }
-    }
-    
-    void handleAsyncUpdate() override
-    {
-        // resize the window in order to display the MIDI devices
-        auto devices_width = (getStandardWidth() +
-                              showmidi::layout::MIDI_DEVICE_SPACING) * std::max(config::minVisibleDevices,
-                                                                     std::min(config::maxVisibleDevices,
-                                                                              midiDevices_.size())) + showmidi::layout::MIDI_DEVICE_SPACING;
-        SMApp.setWindowWidthForMainLayout(devices_width + showmidi::layout::SCROLLBAR_THICKNESS);
+        owner_->setSize(std::max(owner_->getParentWidth(), shown_.size() * step), height);
+        for (const auto& id : shown_) midiDevices_[id]->setSize(width, height);
     }
 
-    // Helper to get standard width without direct sm:: dependency
-    int getStandardWidth() const
+    void refreshMidiDevices() override
     {
-        if (midiDevices_.size() > 0)
+        Array<MidiDeviceInfo> devices;
+        if (!readMidiInputs(devices)) return;
+        MidiDeviceInfoComparator comparator;
+        devices.sort(comparator);
+        ScopedLock guard(midiDevicesLock_);
+        for (const auto& old : known_)
         {
-            return midiDevices_.begin().getValue()->getStandardWidth();
+            if (devices.contains(old)) continue;
+            delete midiDevices_[old.identifier];
+            midiDevices_.remove(old.identifier);
         }
-        // Fallback: use the scaling utility directly when no devices exist yet
-        return sm::getStandardWidth();
+        const bool changed = devices != known_;
+        known_ = devices;
+        for (const auto& info : known_)
+        {
+            if (auto* existing = midiDevices_[info.identifier])
+                existing->retryInput();
+            else
+            {
+                auto* device = new MidiDeviceComponent(&SMApp, info);
+                device->setPaused(paused_);
+                midiDevices_.set(info.identifier, device);
+            }
+        }
+        if (changed)
+        {
+            renderDevices(true);
+            owner_->repaint();
+        }
     }
-    
+
+    void handleAsyncUpdate() override
+    {
+        // Only a change to the visible columns should override a manual resize.
+        const auto columns = std::clamp(shown_.size(), config::minVisibleDevices, config::maxVisibleDevices);
+        const auto width = (getStandardWidth() + layout::MIDI_DEVICE_SPACING) * columns;
+        SMApp.setWindowWidthForMainLayout(width + layout::MIDI_DEVICE_SPACING + sm::scaled(layout::SCROLLBAR_THICKNESS));
+    }
+
+    int getStandardWidth() const { return sm::getStandardWidth(*owner_); }
+
     StandaloneDevicesComponent* const owner_;
     
     HashMap<const String, MidiDeviceComponent*> midiDevices_;
+    Array<MidiDeviceInfo> known_;
+    StringArray shown_;
     CriticalSection midiDevicesLock_;
     
     bool paused_ { false };
@@ -296,4 +261,17 @@ bool StandaloneDevicesComponent::isPaused()                         { return pim
 void StandaloneDevicesComponent::togglePaused()                     { pimpl_->togglePaused(); }
 DeviceListeners& StandaloneDevicesComponent::getDeviceListeners()   { return pimpl_->getDeviceListeners(); }
 void StandaloneDevicesComponent::resetChannelData()                 { pimpl_->resetChannelData(); }
+Time StandaloneDevicesComponent::getLastMidiActivity()
+{
+    Time latest;
+    for (const auto& info : pimpl_->known_)
+        latest = std::max(latest, getLastMidiActivity(info.identifier));
+    return latest;
+}
+
+Time StandaloneDevicesComponent::getLastMidiActivity(const String& id)
+{
+    auto* device = pimpl_->midiDevices_[id];
+    return device ? device->getLastActivityTime() : Time();
+}
 }

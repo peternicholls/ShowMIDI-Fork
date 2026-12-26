@@ -97,6 +97,9 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
         deviceListeners_.broadcastPauseChange(paused_);
     }
     
+    Time getLastMidiActivity() override { return midiDevice_->getLastActivityTime(); }
+    Time getLastMidiActivity(const String&) override { return getLastMidiActivity(); }
+
     void resetChannelData() override
     {
         midiDevice_->resetChannelData();

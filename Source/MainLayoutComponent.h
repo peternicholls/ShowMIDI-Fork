@@ -1,6 +1,6 @@
 /*
  * This file is part of ShowMIDI.
- * Copyright (command) 2023 Uwyn LLC.  https://www.uwyn.com
+ * Copyright (c) 2023 Uwyn LLC.  https://www.uwyn.com
  *
  * ShowMIDI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -36,12 +36,14 @@ namespace showmidi
         MainLayoutComponent(SettingsManager*, DeviceManager*, MainLayoutType, Component*);
         virtual ~MainLayoutComponent();
         
-        bool isInterestedInFileDrag(const StringArray&);
-        void filesDropped(const StringArray&, int, int);
+        bool isInterestedInFileDrag(const StringArray&) override;
+        void filesDropped(const StringArray&, int, int) override;
         
-        void resized();
+        void paint(Graphics&) override;
+        void resized() override;
         
         int getSidebarWidth();
+        int getDevicesX();
 
         struct Pimpl;
     private:

@@ -1,6 +1,6 @@
 /*
  * This file is part of ShowMIDI.
- * Copyright (command) 2023 Uwyn LLC.  https://www.uwyn.com
+ * Copyright (c) 2023 Uwyn LLC.  https://www.uwyn.com
  *
  * ShowMIDI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -123,6 +123,38 @@ namespace showmidi
     }
     
     void PluginSettings::setMidiDeviceVisible(const String&, bool)
+    {
+        // no-op
+    }
+
+    bool PluginSettings::isMidiDevicePinned(const String&)
+    {
+        return false;
+    }
+
+    void PluginSettings::setMidiDevicePinned(const String&, bool)
+    {
+        // no-op
+    }
+
+    bool PluginSettings::isSidebarExpanded()
+    {
+        // the plugin sidebar is fixed and always narrow
+        return false;
+    }
+
+    void PluginSettings::setSidebarExpanded(bool)
+    {
+        // no-op
+    }
+
+    bool PluginSettings::isAutoHideInactiveDevices()
+    {
+        // the plugin shows a single device fed by the host
+        return false;
+    }
+
+    void PluginSettings::setAutoHideInactiveDevices(bool)
     {
         // no-op
     }

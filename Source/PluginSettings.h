@@ -1,6 +1,6 @@
 /*
  * This file is part of ShowMIDI.
- * Copyright (command) 2023 Uwyn LLC.  https://www.uwyn.com
+ * Copyright (c) 2023 Uwyn LLC.  https://www.uwyn.com
  *
  * ShowMIDI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -56,6 +56,15 @@ namespace showmidi
         
         bool isMidiDeviceVisible(const String&);
         void setMidiDeviceVisible(const String&, bool);
+
+        bool isMidiDevicePinned(const String&);
+        void setMidiDevicePinned(const String&, bool);
+
+        bool isSidebarExpanded();
+        void setSidebarExpanded(bool);
+
+        bool isAutoHideInactiveDevices();
+        void setAutoHideInactiveDevices(bool);
 
         ValueTree& getValueTree();
         void copyValueTree(ValueTree&);

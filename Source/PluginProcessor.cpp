@@ -87,8 +87,10 @@ namespace showmidi
     {
     }
 
-    void ShowMIDIPluginAudioProcessor::prepareToPlay(double, int)
+    void ShowMIDIPluginAudioProcessor::prepareToPlay(double sampleRate, int)
     {
+        secondsPerSample_ = sampleRate > 0 ? 1.0 / sampleRate : 0;
+        processedSamples_ = 0;
     }
 
     void ShowMIDIPluginAudioProcessor::releaseResources()
@@ -100,16 +102,17 @@ namespace showmidi
         ScopedNoDenormals noDenormals;
 #if JUCE_MAC && JUCE_MAJOR_VERSION == 7
         if (wrapperType == wrapperType_AudioUnit) audio.clear();
-#else
-        ignoreUnused(audio);
 #endif
         
+        // Host MIDI offsets restart each block. Advance even through silent blocks.
+        const auto blockStart = processedSamples_;
+        processedSamples_ += audio.getNumSamples();
         const auto session = displayQueue_.session();
         if (!session || midiMessages.isEmpty()) return;
         const auto arrival = Time::currentTimeMillis();
         for (const MidiMessageMetadata metadata : midiMessages)
             displayQueue_.push(session, metadata.data, metadata.numBytes,
-                               metadata.samplePosition, arrival);
+                               (blockStart + metadata.samplePosition) * secondsPerSample_, arrival);
     }
     
     bool ShowMIDIPluginAudioProcessor::hasEditor() const

@@ -1,6 +1,6 @@
 /*
  * This file is part of ShowMIDI.
- * Copyright (command) 2023 Uwyn LLC.  https://www.uwyn.com
+ * Copyright (c) 2023 Uwyn LLC.  https://www.uwyn.com
  *
  * ShowMIDI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -340,8 +340,16 @@ namespace showmidi
         Time timeStart_;
         Time timeContinue_;
         Time timeStop_;
+        Time timeSpp_;
         
         double bpm_ { 0.0 };
+        int spp_ { 0 };
+
+        // SPP counts sixteenths from zero. Display one-based 4/4 coordinates.
+        String songPosition() const
+        {
+            return String(spp_ / 16 + 1) + "." + String(spp_ / 4 % 4 + 1) + "." + String(spp_ % 4 + 1);
+        }
         
         void deepCopy(const Clock& other)
         {
@@ -349,7 +357,9 @@ namespace showmidi
             timeStart_ = other.timeStart_;
             timeContinue_ = other.timeContinue_;
             timeStop_ = other.timeStop_;
+            timeSpp_ = other.timeSpp_;
             bpm_ = other.bpm_;
+            spp_ = other.spp_;
         }
         
         void reset()
@@ -358,8 +368,10 @@ namespace showmidi
             timeStart_ = Time();
             timeContinue_ = Time();
             timeStop_ = Time();
+            timeSpp_ = Time();
             
             bpm_ = 0.0;
+            spp_ = 0;
         }
     };
     

@@ -71,6 +71,8 @@ namespace showmidi
         MemoryBlock pendingState_, cachedState_;
         std::uint64_t pendingGeneration_ = 0;
         MidiDisplayQueue displayQueue_;
+        double secondsPerSample_ = 0;
+        int64 processedSamples_ = 0;
         PluginSettings settings_;
         
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShowMIDIPluginAudioProcessor)

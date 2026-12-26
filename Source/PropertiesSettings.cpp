@@ -1,6 +1,6 @@
 /*
  * This file is part of ShowMIDI.
- * Copyright (command) 2023 Uwyn LLC.  https://www.uwyn.com
+ * Copyright (c) 2023 Uwyn LLC.  https://www.uwyn.com
  *
  * ShowMIDI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +19,7 @@
 
 namespace showmidi
 {
+
     PropertiesSettings::PropertiesSettings()
     {
         reload();
@@ -124,6 +125,39 @@ namespace showmidi
     void PropertiesSettings::setMidiDeviceVisible(const String& identifier, bool visible)
     {
         getGlobalProperties().setValue(MIDI_DEVICE_VISIBLE_PREFIX + identifier, visible);
+        flush();
+    }
+
+    bool PropertiesSettings::isMidiDevicePinned(const String& identifier)
+    {
+        return getGlobalProperties().getBoolValue(MIDI_DEVICE_PINNED_PREFIX + identifier, false);
+    }
+
+    void PropertiesSettings::setMidiDevicePinned(const String& identifier, bool pinned)
+    {
+        getGlobalProperties().setValue(MIDI_DEVICE_PINNED_PREFIX + identifier, pinned);
+        flush();
+    }
+
+    bool PropertiesSettings::isSidebarExpanded()
+    {
+        return getGlobalProperties().getBoolValue(SIDEBAR_EXPANDED, config::sidebarInitiallyExpanded);
+    }
+
+    void PropertiesSettings::setSidebarExpanded(bool expanded)
+    {
+        getGlobalProperties().setValue(SIDEBAR_EXPANDED, expanded);
+        flush();
+    }
+
+    bool PropertiesSettings::isAutoHideInactiveDevices()
+    {
+        return getGlobalProperties().getBoolValue(AUTO_HIDE_INACTIVE_DEVICES, false);
+    }
+
+    void PropertiesSettings::setAutoHideInactiveDevices(bool autoHide)
+    {
+        getGlobalProperties().setValue(AUTO_HIDE_INACTIVE_DEVICES, autoHide);
         flush();
     }
 

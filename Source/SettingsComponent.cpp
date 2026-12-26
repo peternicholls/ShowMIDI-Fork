@@ -42,6 +42,12 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         timeoutMediumButton_ = std::make_unique<PaintedButton>(String(config::timeoutMedium) + "sec");
         timeoutLongButton_ = std::make_unique<PaintedButton>(String(config::timeoutLong) + "sec");
         timeoutNeverButton_ = std::make_unique<PaintedButton>("never");
+        keepButton_ = std::make_unique<PaintedButton>("keep");
+        keepButton_->addListener(this);
+        if (!manager_->isPlugin()) owner_->addAndMakeVisible(keepButton_.get());
+        autoHideButton_ = std::make_unique<PaintedButton>("auto-hide");
+        autoHideButton_->addListener(this);
+        if (!manager_->isPlugin()) owner_->addAndMakeVisible(autoHideButton_.get());
         windowRegularButton_ = std::make_unique<PaintedButton>("regular");
         windowAlwaysOnTopButton_ = std::make_unique<PaintedButton>("always on top");
         graphCompactButton_ = std::make_unique<PaintedButton>("compact");
@@ -192,24 +198,11 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
             height = sm::scaled(theme.linePosition(layout::SETTINGS_FULL_LINES), *owner_);
         }
         
-        // Settings box overlays the MIDI device viewport area
-        // Width = parent width - current sidebar width - horizontal margins (X_SETTINGS on each side)
-        auto parent = owner_->getParentComponent();
-        if (parent)
-        {
-            auto parentWidth = parent->getWidth();
-            auto sidebar = parent->getChildComponent(0);  // Sidebar is first child
-            auto sidebarWidth = sidebar ? sidebar->getWidth() : 0;
-            auto viewportWidth = parentWidth - sidebarWidth;
-            owner_->setSize(viewportWidth - sm::scaled(SidebarComponent::X_SETTINGS, *owner_) * 2, height);
-        }
-        else
-        {
-            // Fallback to standard width if no parent
-            owner_->setSize(sm::getStandardWidth(*owner_) - sm::scaled(SidebarComponent::X_SETTINGS, *owner_) * 2, height);
-        }
+        if (!manager_->isPlugin())
+            height += sm::scaled(theme.linePosition(layout::SETTINGS_SECTION_LINES), *owner_);
+        owner_->setSize(sm::getStandardWidth(*owner_) - sm::scaled(SidebarComponent::X_SETTINGS, *owner_) * 2, height);
     }
-    
+
     void resized()
     {
         auto& settings = manager_->getSettings();
@@ -291,6 +284,15 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
             windowAlwaysOnTopButton_->setBoundsForTouch(x, y_offset, windowAlwaysOnTopWidth, labelHeight);
         }
         
+        if (!manager_->isPlugin())
+        {
+            y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
+            const auto keepWidth = calculateButtonWidth(keepButton_->getName());
+            keepButton_->setBoundsForTouch(left_margin, y_offset, keepWidth, labelHeight);
+            autoHideButton_->setBoundsForTouch(left_margin + keepWidth + button_gap, y_offset,
+                                               calculateButtonWidth(autoHideButton_->getName()), labelHeight);
+        }
+
         // control graph height
         
         y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
@@ -369,7 +371,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         g.fillAll(theme.colorBackground);
         
         g.setColour(theme.colorData);
-        g.drawRect(Rectangle<int>{0, 0, getWidth(), getHeight()}); // TODO: Use dpi scaling width of container column
+        g.drawRect(Rectangle<int>{0, 0, getWidth(), getHeight()});
 
         auto y_offset = theme.linePosition(layout::SETTINGS_TITLE_LINE);
         
@@ -465,6 +467,20 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
             windowAlwaysOnTopButton_->drawName(g, Justification::centredLeft);
         }
         
+        if (!manager_->isPlugin())
+        {
+            y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
+            g.setColour(theme.colorData);
+            g.setFont(theme.fontLabel());
+            g.drawText("Idle Devices", sm::scaled(layout::SETTINGS_LEFT_MARGIN), y_offset,
+                       getWidth(), theme.labelHeight(), Justification::centredLeft, true);
+            g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
+            setSettingOptionFont(g, [&settings] { return !settings.isAutoHideInactiveDevices(); });
+            keepButton_->drawName(g, Justification::centredLeft);
+            setSettingOptionFont(g, [&settings] { return settings.isAutoHideInactiveDevices(); });
+            autoHideButton_->drawName(g, Justification::centredLeft);
+        }
+
         // control graph height
         
         y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
@@ -623,6 +639,11 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         else if (buttonThatWasClicked == timeoutNeverButton_.get())
         {
             settings.setTimeoutDelay(config::timeoutNever);
+            repaint();
+        }
+        else if (buttonThatWasClicked == keepButton_.get() || buttonThatWasClicked == autoHideButton_.get())
+        {
+            settings.setAutoHideInactiveDevices(buttonThatWasClicked == autoHideButton_.get());
             repaint();
         }
         else if (buttonThatWasClicked == windowRegularButton_.get())
@@ -811,6 +832,8 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
     std::unique_ptr<PaintedButton> timeoutMediumButton_;
     std::unique_ptr<PaintedButton> timeoutLongButton_;
     std::unique_ptr<PaintedButton> timeoutNeverButton_;
+    std::unique_ptr<PaintedButton> keepButton_;
+    std::unique_ptr<PaintedButton> autoHideButton_;
     std::unique_ptr<PaintedButton> windowRegularButton_;
     std::unique_ptr<PaintedButton> windowAlwaysOnTopButton_;
     std::unique_ptr<PaintedButton> graphCompactButton_;

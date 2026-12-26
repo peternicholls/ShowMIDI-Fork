@@ -32,7 +32,11 @@ The following results cover the [local verification for PR #40](https://github.c
 
 ## Using ShowMIDI
 
-Open the standalone application to see connected MIDI inputs in columns. Expand the left panel to show or hide individual devices. Hold **Alt** or **Option** while clicking a device’s icon or name to toggle all the others.
+Open the standalone application to see connected MIDI inputs in columns. Expand the left panel to show or hide individual devices. Hold **Alt** or **Option** while clicking a device’s icon or name to show or hide all ports together.
+
+Open **Settings → Idle Devices → auto-hide** to hide inactive columns after twice the message timeout. With **never**, a column stays visible from its first message until you clear the display. Right-click or Command/Ctrl-click a port to pin or unpin it. Hiding a port removes its pin. Activity dots still show traffic from hidden ports.
+
+The settings button opens a separate, scrollable column beside the device columns. Click it again or use the close button to restore the previous width.
 
 Newly active channels appear at the top of their device column. They keep their positions while visible. Switch between horizontal bars for current values and scrolling graphs for recent changes.
 
@@ -51,7 +55,7 @@ In a DAW, insert ShowMIDI as a MIDI effect on the track you want to inspect. The
 | Notes and expression | Note on/off with velocity (ON/OFF), channel pressure (CP), polyphonic key pressure (PP), pitch bend (PB) |
 | Controllers and programs | Control change (CC), high-resolution 14-bit control change (HRCC), program change (PRGM) |
 | Parameters and zones | Registered and non-registered parameters (RPN/NRPN), MPE manager and lower/upper zones |
-| Timing and system | Clock tempo (BPM), start, continue, stop and system exclusive (SysEx) |
+| Timing and system | Smoothed whole-BPM tempo, Song Position Pointer (bar.beat.sixteenth in 4/4, starting at 1.1.1), start, continue, stop and system exclusive (SysEx) |
 
 ### Display examples
 
