@@ -53,7 +53,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         resetThemeButton_ = std::make_unique<PaintedButton>("reset");
         colorBackgroundButton_ = std::make_unique<PaintedButton>();
         colorSidebarButton_ = std::make_unique<PaintedButton>();
-        colorSeperatorButton_ = std::make_unique<PaintedButton>();
+        colorSeparatorButton_ = std::make_unique<PaintedButton>();
         colorTrackButton_ = std::make_unique<PaintedButton>();
         colorLabelButton_ = std::make_unique<PaintedButton>();
         colorDataButton_ = std::make_unique<PaintedButton>();
@@ -84,7 +84,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         resetThemeButton_->addListener(this);
         colorBackgroundButton_->addListener(this);
         colorSidebarButton_->addListener(this);
-        colorSeperatorButton_->addListener(this);
+        colorSeparatorButton_->addListener(this);
         colorTrackButton_->addListener(this);
         colorLabelButton_->addListener(this);
         colorDataButton_->addListener(this);
@@ -95,7 +95,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         colorValueBackground_.addListener(this);
         colorValueSidebar_.addListener(this);
-        colorValueSeperator_.addListener(this);
+        colorValueSeparator_.addListener(this);
         colorValueTrack_.addListener(this);
         colorValueLabel_.addListener(this);
         colorValueData_.addListener(this);
@@ -128,7 +128,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         owner_->addAndMakeVisible(resetThemeButton_.get());
         owner_->addAndMakeVisible(colorBackgroundButton_.get());
         owner_->addAndMakeVisible(colorSidebarButton_.get());
-        owner_->addAndMakeVisible(colorSeperatorButton_.get());
+        owner_->addAndMakeVisible(colorSeparatorButton_.get());
         owner_->addAndMakeVisible(colorTrackButton_.get());
         owner_->addAndMakeVisible(colorLabelButton_.get());
         owner_->addAndMakeVisible(colorDataButton_.get());
@@ -168,7 +168,11 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
     {
         auto& theme = manager_->getSettings().getTheme();
         auto font = theme.fontLabel();
+#if JUCE_MAJOR_VERSION >= 8
+        auto textWidth = GlyphArrangement::getStringWidthInt(font, text);
+#else
         auto textWidth = font.getStringWidth(text);
+#endif
         
         // Button width = text width (touch outset is added by setBoundsForTouch)
         return textWidth;
@@ -335,7 +339,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         color_x += color_x_offset;
         colorSidebarButton_->setBoundsForTouch(color_x, color_y, color_w, color_h);
         color_x += color_x_offset;
-        colorSeperatorButton_->setBoundsForTouch(color_x, color_y, color_w, color_h);
+        colorSeparatorButton_->setBoundsForTouch(color_x, color_y, color_w, color_h);
         color_x += color_x_offset;
         colorTrackButton_->setBoundsForTouch(color_x, color_y, color_w, color_h);
         color_x += color_x_offset;
@@ -518,10 +522,10 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         g.setColour(theme.colorSidebar.contrasting());
         g.drawEllipse(colorSidebarButton_->getBoundsForDrawing(), 1);
         
-        g.setColour(theme.colorSeperator);
-        g.fillEllipse(colorSeperatorButton_->getBoundsForDrawing());
-        g.setColour(theme.colorSeperator.contrasting());
-        g.drawEllipse(colorSeperatorButton_->getBoundsForDrawing(), 1);
+        g.setColour(theme.colorSeparator);
+        g.fillEllipse(colorSeparatorButton_->getBoundsForDrawing());
+        g.setColour(theme.colorSeparator.contrasting());
+        g.drawEllipse(colorSeparatorButton_->getBoundsForDrawing(), 1);
         
         g.setColour(theme.colorTrack);
         g.fillEllipse(colorTrackButton_->getBoundsForDrawing());
@@ -700,9 +704,9 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         {
             popupColorSelector(colorValueSidebar_, buttonThatWasClicked, theme.colorSidebar);
         }
-        else if (buttonThatWasClicked == colorSeperatorButton_.get())
+        else if (buttonThatWasClicked == colorSeparatorButton_.get())
         {
-            popupColorSelector(colorValueSeperator_, buttonThatWasClicked, theme.colorSeperator);
+            popupColorSelector(colorValueSeparator_, buttonThatWasClicked, theme.colorSeparator);
         }
         else if (buttonThatWasClicked == colorTrackButton_.get())
         {
@@ -760,9 +764,9 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         {
             theme.colorSidebar = Colour::fromString(value.toString());
         }
-        else if (value.refersToSameSourceAs(colorValueSeperator_))
+        else if (value.refersToSameSourceAs(colorValueSeparator_))
         {
-            theme.colorSeperator = Colour::fromString(value.toString());
+            theme.colorSeparator = Colour::fromString(value.toString());
         }
         else if (value.refersToSameSourceAs(colorValueTrack_))
         {
@@ -817,7 +821,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
     std::unique_ptr<PaintedButton> resetThemeButton_;
     std::unique_ptr<PaintedButton> colorBackgroundButton_;
     std::unique_ptr<PaintedButton> colorSidebarButton_;
-    std::unique_ptr<PaintedButton> colorSeperatorButton_;
+    std::unique_ptr<PaintedButton> colorSeparatorButton_;
     std::unique_ptr<PaintedButton> colorTrackButton_;
     std::unique_ptr<PaintedButton> colorLabelButton_;
     std::unique_ptr<PaintedButton> colorDataButton_;
@@ -828,7 +832,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
     
     Value colorValueBackground_;
     Value colorValueSidebar_;
-    Value colorValueSeperator_;
+    Value colorValueSeparator_;
     Value colorValueTrack_;
     Value colorValueLabel_;
     Value colorValueData_;

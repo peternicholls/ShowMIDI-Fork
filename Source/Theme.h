@@ -44,7 +44,7 @@ namespace showmidi
 
         Colour colorBackground;
         Colour colorSidebar;
-        Colour colorSeperator;
+        Colour colorSeparator;
         Colour colorTrack;
         Colour colorLabel;
         Colour colorData;
@@ -57,7 +57,7 @@ namespace showmidi
     {
         Colour(0xFF29272B), // colorBackground
         Colour(0xFF201E21), // colorSidebar
-        Colour(0xFF66606B), // colorSeperator
+        Colour(0xFF66606B), // colorSeparator
         Colour(0xFF201E21), // colorTrack
         Colour(0xFF66606B), // colorLabel
         Colour(0xFFFFFFFF), // colorData
@@ -70,7 +70,7 @@ namespace showmidi
     {
         Colour(0xFFF2F2F2), // colorBackground
         Colour(0xFFFFFFFF), // colorSidebar
-        Colour(0xFFA0A0A0), // colorSeperator
+        Colour(0xFFA0A0A0), // colorSeparator
         Colour(0xFFFFFFFF), // colorTrack
         Colour(0xFFA0A0A0), // colorLabel
         Colour(0xFF222222), // colorData

@@ -110,13 +110,16 @@ juce_add_plugin(ShowMIDI
     BUNDLE_ID com.uwyn.showmidi
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
+    NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT TRUE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES "Fx" "Tools"
     AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
 )
+
+# Match the Projucer app entry point and open the per-device monitor.
+target_compile_definitions(ShowMIDI_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
 # Generate JUCE header
 juce_generate_juce_header(ShowMIDI)
@@ -232,4 +235,12 @@ if(BUILD_CLAP)
             CLAP_SUPPORT_URL "https://www.uwyn.com"
             EDITOR_NEEDS_KEYBOARD_FOCUS TRUE
     )
+endif()
+
+option(SHOWMIDI_NATIVE_TESTS "Build local JUCE editor and MIDI regression probe" OFF)
+if(SHOWMIDI_NATIVE_TESTS)
+    add_executable(ShowMIDINative tests/Native.cpp)
+    target_include_directories(ShowMIDINative PRIVATE Source "$<TARGET_PROPERTY:ShowMIDI,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(ShowMIDINative PRIVATE "$<TARGET_PROPERTY:ShowMIDI,COMPILE_DEFINITIONS>")
+    target_link_libraries(ShowMIDINative PRIVATE ShowMIDI)
 endif()

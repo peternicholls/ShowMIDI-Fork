@@ -196,7 +196,7 @@ struct DevicePainter
     
     void drawHeaderLine(Graphics& g, const DeviceLayout& metrics, int y)
     {
-        g.setColour(theme_.colorSeperator);
+        g.setColour(theme_.colorSeparator);
         if (metrics.headerWidth() > 0)
             g.drawRect(metrics.x(metrics.headerLeft()), y, metrics.headerWidth(), HEIGHT_SEPARATOR);
     }
@@ -865,7 +865,7 @@ struct DevicePainter
             int graph_entry_range = graphHeight / 2;
             if (bidirectional)
             {
-                g.setColour(theme_.colorSeperator);
+                g.setColour(theme_.colorSeparator);
                 g.fillRect(graphLeft, graphTop + graph_entry_range,
                            graphWidth, HEIGHT_INDICATOR);
                 

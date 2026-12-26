@@ -61,7 +61,12 @@ namespace showmidi
 
     Font Theme::fontLabel()
     {
+#if JUCE_MAJOR_VERSION >= 8
+        return Font(FontOptions(sm::scaled(sm::layout::FONT_SIZE), Font::bold)
+                        .withMetricsKind(TypefaceMetricsKind::legacy));
+#else
         return Font(sm::scaled(sm::layout::FONT_SIZE), Font::bold);
+#endif
     }
 
     int Theme::labelHeight()
@@ -71,7 +76,12 @@ namespace showmidi
     
     Font Theme::fontData()
     {
+#if JUCE_MAJOR_VERSION >= 8
+        return Font(FontOptions(sm::scaled(sm::layout::FONT_SIZE), Font::italic)
+                        .withMetricsKind(TypefaceMetricsKind::legacy));
+#else
         return Font(sm::scaled(sm::layout::FONT_SIZE), Font::italic);
+#endif
     }
 
     int Theme::dataHeight()
@@ -94,7 +104,7 @@ namespace showmidi
 </svg>)";
         result = result.replace("{background}",  colorBackground.toDisplayString(false));
         result = result.replace("{sidebar}",     colorSidebar.toDisplayString(false));
-        result = result.replace("{seperator}",   colorSeperator.toDisplayString(false));
+        result = result.replace("{seperator}",   colorSeparator.toDisplayString(false));
         result = result.replace("{track}",       colorTrack.toDisplayString(false));
         result = result.replace("{label}",       colorLabel.toDisplayString(false));
         result = result.replace("{data}",        colorData.toDisplayString(false));
@@ -121,7 +131,7 @@ namespace showmidi
                 Colour* target = nullptr;
                 if (id == "background") target = &candidate.colorBackground;
                 else if (id == "sidebar") target = &candidate.colorSidebar;
-                else if (id == "seperator") target = &candidate.colorSeperator;
+                else if (id == "seperator") target = &candidate.colorSeparator;
                 else if (id == "track") target = &candidate.colorTrack;
                 else if (id == "label") target = &candidate.colorLabel;
                 else if (id == "data") target = &candidate.colorData;
@@ -133,10 +143,10 @@ namespace showmidi
                 else if (id == "f_low") target = &candidate.colorController;
                 else if (id == "f_inv") target = &candidate.colorPositive;
                 else if (id == "b_high") target = &candidate.colorTrack;
-                else if (id == "b_med") target = &candidate.colorSeperator;
+                else if (id == "b_med") target = &candidate.colorSeparator;
                 else if (id == "b_low") target = &candidate.colorSidebar;
                 else if (id == "b_inv") target = &candidate.colorNegative;
-                else if (id == "separator") target = &candidate.colorSeperator;
+                else if (id == "separator") target = &candidate.colorSeparator;
                 if (target == nullptr) continue;
                 if (fill.isEmpty()) return false;
                 *target = Colour::fromString(fill);
@@ -184,7 +194,7 @@ namespace showmidi
     {
         colorBackground = randomColor();
         colorSidebar = randomColor();
-        colorSeperator = randomColor();
+        colorSeparator = randomColor();
         do
         {
             colorLabel = randomColor();
