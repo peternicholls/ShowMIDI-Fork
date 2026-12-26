@@ -2,6 +2,8 @@
 #pragma once
 #include "LayoutConstants.h"
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 namespace showmidi
 {
@@ -14,17 +16,24 @@ struct DeviceLayout
 
     constexpr int x(int logical) const noexcept
     {
-        return static_cast<int>(static_cast<float>(logical) * scale);
+        const double value = static_cast<double>(logical) * scale;
+        if (!(value > 0.0))
+            return 0;
+        constexpr auto limit = std::numeric_limits<int>::max();
+        return value >= limit ? limit : static_cast<int>(value);
     }
 
     constexpr int span(int left, int right) const noexcept
     {
-        return std::max(0, std::min(availablePixels, x(right)) - x(left));
+        const int end = std::max(0, std::min(availablePixels, x(right)));
+        return std::max(0, end - x(left));
     }
 
     constexpr int rowWidthFrom(int left, int rightPad = 0) const noexcept
     {
-        return span(left, logicalWidth - rightPad);
+        const auto right = static_cast<std::int64_t>(logicalWidth) - rightPad;
+        constexpr auto limit = std::numeric_limits<int>::max();
+        return span(left, static_cast<int>(std::clamp<std::int64_t>(right, 0, limit)));
     }
 
     constexpr bool stackControllers() const noexcept
@@ -37,10 +46,10 @@ struct DeviceLayout
         return stackControllers() ? layout::X_CHANNEL : layout::X_CC;
     }
 
-    constexpr int headerLeft() const noexcept { return layout::X_CHANNEL + layout::X_SEPARATOR; }
+    constexpr int headerLeft() const noexcept { return layout::X_CHANNEL; }
     constexpr int headerWidth() const noexcept
     {
-        return rowWidthFrom(headerLeft(), layout::X_PARAM_DATA - layout::X_SEPARATOR);
+        return rowWidthFrom(headerLeft(), layout::X_PARAM_DATA);
     }
 };
 }

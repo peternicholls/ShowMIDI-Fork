@@ -243,18 +243,21 @@ private:
 
 ### DPI Scaling
 
-Keep logical dimensions in `Source/LayoutConstants.h`. Scale a logical edge once with
-`sm::scaled()` or use `DeviceLayout` for MIDI rows. It snapshots the primary display
-scale used by `sm::getStandardWidth()` and the current component width for clipping.
-The integer helpers truncate. For a logical span [23,126) at 125%, use
-157 − 28 = 129, rather than truncating 103 × 1.25 to 128. Use the same edge for
-neighbouring fields. Skip empty spans. Never force a minimum wider than the space.
+Keep logical dimensions in `Source/LayoutConstants.h`. Desktop JUCE component
+bounds and Graphics use logical coordinates. The peer applies the display scale
+when drawing to the screen. The desktop `sm::scaled()` helpers therefore leave
+these dimensions unchanged. Mobile retains its existing scaling policy.
 
-Component bounds, theme font heights and `getStandardWidth()` are already in drawing
-units. Do not scale these again or add a Graphics transform. In PluginEditor the
-initial width includes the sidebar, device and scrollbar minimum. Height and scrollbar
-use component-relative scaling. StandaloneWindow centres the supplied layout on
-desktop. Check mixed displays explicitly because primary and component scales may differ.
+For a logical span [23,126), the width is 103. At a raster scale of 1.25×
+the ideal endpoints are 28.75 and 157.5 pixels. JUCE rasterisation may round
+these edges. When calculating integer pixel bounds directly, derive widths from
+the same rounded endpoints. `DeviceLayout` clips spans to the available width
+and skips empty spans. Never force a minimum wider than the space.
+
+Do not multiply desktop component sizes or font heights by the primary display
+scale. A window may move between displays and the peer handles that change.
+PluginEditor includes the sidebar, device and scrollbar in its initial width.
+Check the actual peer scale and component bounds on each display.
 
 #### Desktop DPI checklist
 
@@ -266,6 +269,7 @@ desktop. Check mixed displays explicitly because primary and component scales ma
    Linux GDK_SCALE=1 and 2. Resize to minimum, move between displays where possible,
    close and reopen. Check controls, clipping, assertions, alignment and hit targets.
 3. Compare captures. The original 1× separator starts at 24 (23 + 1) and spans 103.
+   The current separator starts at 23 and spans 103 to meet #30.
    At width 150 the old CC span was −51. Expect controllers below notes when the
    second column cannot fit, and SysEx bytes wrapped within the component. Record
    any other changes with screenshots and reproduction steps on #33.
