@@ -104,11 +104,15 @@ struct DevicePainter
         Time time_;
         int offset_ { 0 };
         DeviceLayout layout;
+        Font labelFont;
+        Font dataFont;
+        int labelHeight = static_cast<int>(labelFont.getHeight());
+        int dataHeight = static_cast<int>(dataFont.getHeight());
     };
     
     static void drawRowText(Graphics& g, const String& text, int x, int y, int width, int height, Justification alignment)
     {
-        if (width > 0 && height > 0)
+        if (width > 0 && height > 0 && g.clipRegionIntersects({x, y, width, height}))
             g.drawText(text, x, y, width, height, alignment);
     }
 
@@ -126,7 +130,8 @@ struct DevicePainter
         }
         
         // draw the data for each channel
-        ChannelPaintState state = { t, 0, { sm::dpiScale(), owner_->getWidth() } };
+        ChannelPaintState state { t, 0, { sm::dpiScale(), owner_->getWidth() },
+                                  theme_.fontLabel(), theme_.fontData() };
         
         // draw MIDI port name
         auto port_name = deviceInfo_.name;
@@ -134,14 +139,14 @@ struct DevicePainter
         {
             port_name = port_name + String(model.paused_ ? " (paused)": "");
         }
-        g.setFont(theme_.fontLabel());
+        g.setFont(state.labelFont);
         g.setColour(theme_.colorData);
         drawRowText(g, port_name,
                    state.layout.x(X_PORT), Y_PORT,
-                   state.layout.rowWidthFrom(X_PORT), theme_.labelHeight(),
+                   state.layout.rowWidthFrom(X_PORT), state.labelHeight,
                    Justification::centredLeft);
         
-        state.offset_ = Y_PORT + theme_.labelHeight();
+        state.offset_ = Y_PORT + state.labelHeight;
         
         paintClock(g, state, channels->clock_);
         
@@ -225,30 +230,30 @@ struct DevicePainter
         
         // draw clock header
         g.setColour(theme_.colorData);
-        g.setFont(theme_.fontLabel());
+        g.setFont(state.labelFont);
         drawRowText(g, String("CLOCK"),
                    state.layout.x(X_CLOCK), state.offset_,
-                   state.layout.rowWidthFrom(X_CLOCK), theme_.labelHeight(),
+                   state.layout.rowWidthFrom(X_CLOCK), state.labelHeight,
                    Justification::centredLeft);
         
         // draw BPM
         if (show_bpm)
         {
             g.setColour(theme_.colorController);
-            g.setFont(theme_.fontLabel());
+            g.setFont(state.labelFont);
             drawRowText(g, "BPM",
                        state.layout.x(X_PARAM), state.offset_,
-                       clock_width, theme_.labelHeight(),
+                       clock_width, state.labelHeight,
                        Justification::centredLeft);
             
             g.setColour(theme_.colorData);
-            g.setFont(theme_.fontData());
+            g.setFont(state.dataFont);
             drawRowText(g, outputBpm(clock.bpm_),
                        state.layout.x(X_PARAM), state.offset_,
-                       clock_width, theme_.dataHeight(),
+                       clock_width, state.dataHeight,
                        Justification::centredRight);
             
-            state.offset_ += theme_.labelHeight();
+            state.offset_ += state.labelHeight;
         }
         
         // draw transport
@@ -257,34 +262,34 @@ struct DevicePainter
             if (show_start)
             {
                 g.setColour(theme_.colorPositive);
-                g.setFont(theme_.fontLabel());
+                g.setFont(state.labelFont);
                 drawRowText(g, "START",
                            state.layout.x(X_PARAM), state.offset_,
-                           clock_width, theme_.labelHeight(),
+                           clock_width, state.labelHeight,
                            Justification::centredLeft);
             }
             
             if (show_continue)
             {
                 g.setColour(theme_.colorPositive);
-                g.setFont(theme_.fontLabel());
+                g.setFont(state.labelFont);
                 drawRowText(g, "CONT",
                            state.layout.x(X_PARAM), state.offset_,
-                           clock_width, theme_.labelHeight(),
+                           clock_width, state.labelHeight,
                            Justification::centred);
             }
             
             if (show_stop)
             {
                 g.setColour(theme_.colorNegative);
-                g.setFont(theme_.fontLabel());
+                g.setFont(state.labelFont);
                 drawRowText(g, "STOP",
                            state.layout.x(X_PARAM), state.offset_,
-                           clock_width, theme_.dataHeight(),
+                           clock_width, state.dataHeight,
                            Justification::centredRight);
             }
             
-            state.offset_ += theme_.labelHeight();
+            state.offset_ += state.labelHeight;
         }
         
         state.offset_ += Y_SEPARATOR;
@@ -301,24 +306,24 @@ struct DevicePainter
         
         // draw SysEx header and length
         g.setColour(theme_.colorData);
-        g.setFont(theme_.fontLabel());
+        g.setFont(state.labelFont);
         drawRowText(g, String("SYSEX"),
                    state.layout.x(X_SYSEX), state.offset_,
-                   state.layout.rowWidthFrom(X_SYSEX), theme_.labelHeight(),
+                   state.layout.rowWidthFrom(X_SYSEX), state.labelHeight,
                    Justification::centredLeft);
         
         g.setColour(theme_.colorLabel);
-        g.setFont(theme_.fontLabel());
+        g.setFont(state.labelFont);
         drawRowText(g, output14Bit(sysex.length_),
                    state.layout.x(X_SYSEX), state.offset_,
-                   sysex_width, theme_.dataHeight(),
+                   sysex_width, state.dataHeight,
                    Justification::centredRight);
         
-        state.offset_ += theme_.labelHeight();
+        state.offset_ += state.labelHeight;
         
         // draw sysex data
         g.setColour(theme_.colorData);
-        g.setFont(theme_.fontLabel());
+        g.setFont(state.labelFont);
         
         int columns = 1;
         while (columns < SYSEX_DATA_PER_ROW &&
@@ -332,12 +337,12 @@ struct DevicePainter
             for (; i < i_row && i < sysex.length_; ++i) {
                 drawRowText(g, output7Bit(sysex.data_[i]),
                            state.layout.x(data_x), state.offset_,
-                           state.layout.span(data_x, data_x + X_SYSEX_DATA_WIDTH), theme_.dataHeight(),
+                           state.layout.span(data_x, data_x + X_SYSEX_DATA_WIDTH), state.dataHeight,
                            Justification::centredRight);
                 data_x += X_SYSEX_DATA_WIDTH;
             }
             
-            state.offset_ += theme_.labelHeight();
+            state.offset_ += state.labelHeight;
         }
         
         state.offset_ += Y_SEPARATOR;
@@ -349,11 +354,11 @@ struct DevicePainter
     void paintChannelHeader(Graphics& g, ChannelPaintState& state, const ActiveChannel& channel)
     {
         g.setColour(theme_.colorData);
-        g.setFont(theme_.fontLabel());
+        g.setFont(state.labelFont);
         state.offset_ += Y_CHANNEL;
         drawRowText(g, String("CH ") + output7Bit(channel.number_ + 1),
                    state.layout.x(X_CHANNEL), state.offset_,
-                   state.layout.rowWidthFrom(X_CHANNEL), theme_.labelHeight(),
+                   state.layout.rowWidthFrom(X_CHANNEL), state.labelHeight,
                    Justification::centredLeft);
         
         if (channel.mpeMember_ != MpeMember::mpeNone)
@@ -361,7 +366,7 @@ struct DevicePainter
             g.setColour(theme_.colorLabel);
             drawRowText(g, "MPE",
                        state.layout.x(X_CHANNEL_MPE), state.offset_,
-                       state.layout.rowWidthFrom(X_CHANNEL_MPE), theme_.labelHeight(),
+                       state.layout.rowWidthFrom(X_CHANNEL_MPE), state.labelHeight,
                        Justification::centredLeft);
             auto mpe_label = String("");
             
@@ -380,10 +385,10 @@ struct DevicePainter
             g.setColour(theme_.colorLabel);
             drawRowText(g, mpe_label,
                        state.layout.x(X_CHANNEL_MPE_TYPE), state.offset_,
-                       state.layout.rowWidthFrom(X_CHANNEL_MPE_TYPE), theme_.labelHeight(),
+                       state.layout.rowWidthFrom(X_CHANNEL_MPE_TYPE), state.labelHeight,
                        Justification::centredLeft);
         }
-        state.offset_ += theme_.labelHeight();
+        state.offset_ += state.labelHeight;
         
         state.offset_ += Y_SEPARATOR;
         drawHeaderLine(g, state.layout, state.offset_);
@@ -399,10 +404,10 @@ struct DevicePainter
             // write the texts
             
             g.setColour(theme_.colorLabel);
-            g.setFont(theme_.fontLabel());
+            g.setFont(state.labelFont);
             drawRowText(g, String("PRGM ") + output7Bit(program_change.current_.value_),
-                       0, state.offset_ - Y_CHANNEL_PADDING - Y_SEPARATOR - HEIGHT_SEPARATOR - theme_.labelHeight(),
-                       state.layout.rowWidthFrom(0, X_PRGM), theme_.labelHeight(),
+                       0, state.offset_ - Y_CHANNEL_PADDING - Y_SEPARATOR - HEIGHT_SEPARATOR - state.labelHeight,
+                       state.layout.rowWidthFrom(0, X_PRGM), state.labelHeight,
                        Justification::centredRight);
         }
     }
@@ -431,26 +436,26 @@ struct DevicePainter
             
             // draw the pitch bend text
             g.setColour(pb_color);
-            g.setFont(theme_.fontLabel());
+            g.setFont(state.labelFont);
             drawRowText(g, "PB",
                        state.layout.x(X_PB), y_offset,
-                       pb_width, theme_.labelHeight(),
+                       pb_width, state.labelHeight,
                        Justification::centredLeft);
             
             g.setColour(theme_.colorData);
-            g.setFont(theme_.fontData());
+            g.setFont(state.dataFont);
             drawRowText(g, output14Bit(pitch_bend.current_.value_),
                        state.layout.x(X_PB), y_offset,
-                       pb_width, theme_.dataHeight(),
+                       pb_width, state.dataHeight,
                        Justification::centredRight);
             
-            y_offset += theme_.labelHeight();
+            y_offset += state.labelHeight;
             
             // draw pitchbend indicator
             paintVisualization(g, state, y_offset, pitch_bend, 0x2000, 0x3FFF,
                                true, theme_.colorPositive, theme_.colorNegative,
                                state.layout.x(X_PB), y_offset,
-                               pb_width, graphHeightForRow(Y_PB, 2));
+                               pb_width, graphHeightForRow(state, Y_PB, 2));
             
         }
         
@@ -478,7 +483,7 @@ struct DevicePainter
                 
                 // draw the parameter text
                 g.setColour(theme_.colorController);
-                g.setFont(theme_.fontLabel());
+                g.setFont(state.labelFont);
                 String name;
                 switch (type)
                 {
@@ -488,12 +493,12 @@ struct DevicePainter
                 }
                 if (labelWidth > 0)
                     g.drawFittedText(name + String(" ") + output14Bit(number),
-                                     x, y_offset, labelWidth, theme_.labelHeight(),
+                                     x, y_offset, labelWidth, state.labelHeight,
                                      Justification::centredLeft, 1);
 
                 // draw the parameter value
                 g.setColour(theme_.colorData);
-                g.setFont(theme_.fontData());
+                g.setFont(state.dataFont);
                 auto colourPositive = theme_.colorController;
                 auto colourNegative = theme_.colorController;
                 auto bidirectional = false;
@@ -549,15 +554,15 @@ struct DevicePainter
                 
                 if (valueWidth > 0)
                     g.drawFittedText(param_text, x + valueStart, y_offset,
-                                     valueWidth, theme_.dataHeight(), Justification::centredRight, 1);
+                                     valueWidth, state.dataHeight, Justification::centredRight, 1);
 
-                y_offset += theme_.labelHeight();
+                y_offset += state.labelHeight;
                 
                 // draw value indicator
                 paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
                                    bidirectional, colourPositive, colourNegative,
                                    x, y_offset,
-                                   param_width, graphHeightForRow(Y_PARAM, 2));
+                                   param_width, graphHeightForRow(state, Y_PARAM, 2));
             }
         }
         
@@ -593,30 +598,30 @@ struct DevicePainter
                     
                     auto note_color = !isExpired(state.time_, note_off.current_.time_) ? theme_.colorNegative : theme_.colorPositive;
                     g.setColour(note_color);
-                    g.setFont(theme_.fontLabel());
+                    g.setFont(state.labelFont);
                     drawRowText(g, outputNote(i),
                                state.layout.x(X_NOTE), y_offset,
-                               state.layout.span(X_NOTE, X_NOTE_DATA), theme_.labelHeight(),
+                               state.layout.span(X_NOTE, X_NOTE_DATA), state.labelHeight,
                                Justification::centredLeft);
                     
                     if (!note_on_expired)
                     {
                         int note_width = state.layout.span(X_ON_OFF, X_NOTE_DATA);
                         g.setColour(theme_.colorLabel);
-                        g.setFont(theme_.fontLabel());
+                        g.setFont(state.labelFont);
                         drawRowText(g, "ON",
                                    state.layout.x(X_ON_OFF), y_offset,
-                                   note_width, theme_.labelHeight(),
+                                   note_width, state.labelHeight,
                                    Justification::centredLeft);
                         
                         g.setColour(theme_.colorData);
-                        g.setFont(theme_.fontData());
+                        g.setFont(state.dataFont);
                         drawRowText(g, output7Bit(note_on.current_.value_),
                                    state.layout.x(X_ON_OFF), y_offset,
-                                   note_width, theme_.dataHeight(),
+                                   note_width, state.dataHeight,
                                    Justification::centredRight);
                         
-                        y_offset += theme_.labelHeight();
+                        y_offset += state.labelHeight;
                         
                         // draw velocity indicator
                         g.setColour(theme_.colorTrack);
@@ -643,26 +648,26 @@ struct DevicePainter
                         
                         int pp_width = state.layout.span(X_PP, X_PP_DATA);
                         g.setColour(theme_.colorLabel);
-                        g.setFont(theme_.fontLabel());
+                        g.setFont(state.labelFont);
                         drawRowText(g, "PP",
                                    state.layout.x(X_PP), y_offset,
-                                   pp_width, theme_.labelHeight(),
+                                   pp_width, state.labelHeight,
                                    Justification::centredLeft);
                         
                         g.setColour(theme_.colorData);
-                        g.setFont(theme_.fontData());
+                        g.setFont(state.dataFont);
                         drawRowText(g, output7Bit(pressure.current_.value_),
                                    state.layout.x(X_PP), y_offset,
-                                   pp_width, theme_.dataHeight(),
+                                   pp_width, state.dataHeight,
                                    Justification::centredRight);
                         
-                        y_offset += theme_.labelHeight();
+                        y_offset += state.labelHeight;
                         
                         // draw polypressure indicator
                         paintVisualization(g, state, y_offset, pressure, 0x40, 0x7f,
                                            false, note_color, note_color,
                                            state.layout.x(X_PP), y_offset,
-                                           pp_width, graphHeightForRow(Y_PP));
+                                           pp_width, graphHeightForRow(state, Y_PP));
                         
                     }
                 }
@@ -682,29 +687,29 @@ struct DevicePainter
                     if (isExpired(state.time_, note_on.current_.time_))
                     {
                         g.setColour(note_color);
-                        g.setFont(theme_.fontLabel());
+                        g.setFont(state.labelFont);
                         drawRowText(g, outputNote(i),
                                    state.layout.x(X_NOTE), y_offset,
-                                   state.layout.span(X_NOTE, X_NOTE_DATA), theme_.labelHeight(),
+                                   state.layout.span(X_NOTE, X_NOTE_DATA), state.labelHeight,
                                    Justification::centredLeft);
                     }
                     
                     int note_width = state.layout.span(X_ON_OFF, X_NOTE_DATA);
                     g.setColour(theme_.colorLabel);
-                    g.setFont(theme_.fontLabel());
+                    g.setFont(state.labelFont);
                     drawRowText(g, "OFF",
                                state.layout.x(X_ON_OFF), y_offset,
-                               note_width, theme_.labelHeight(),
+                               note_width, state.labelHeight,
                                Justification::centredLeft);
                     
                     g.setColour(theme_.colorData);
-                    g.setFont(theme_.fontData());
+                    g.setFont(state.dataFont);
                     drawRowText(g, output7Bit(note_off.current_.value_),
                                state.layout.x(X_ON_OFF), y_offset,
-                               note_width, theme_.dataHeight(),
+                               note_width, state.dataHeight,
                                Justification::centredRight);
                     
-                    y_offset += theme_.labelHeight();
+                    y_offset += state.labelHeight;
                     
                     // draw velocity indicator
                     
@@ -768,33 +773,33 @@ struct DevicePainter
         const int left = state.layout.controllerLeft();
         int cc_width = state.layout.rowWidthFrom(left, X_CC_DATA);
         g.setColour(theme_.colorController);
-        g.setFont(theme_.fontLabel());
+        g.setFont(state.labelFont);
         drawRowText(g, label,
                    state.layout.x(left), yOffset,
-                   cc_width, theme_.labelHeight(),
+                   cc_width, state.labelHeight,
                    Justification::centredLeft);
         
         g.setColour(theme_.colorData);
-        g.setFont(theme_.fontData());
+        g.setFont(state.dataFont);
         drawRowText(g, output7Bit(message.current_.value_),
                    state.layout.x(left), yOffset,
-                   cc_width, theme_.dataHeight(),
+                   cc_width, state.dataHeight,
                    Justification::centredRight);
         
-        yOffset += theme_.labelHeight();
+        yOffset += state.labelHeight;
         
         // draw value indicator
         paintVisualization(g, state, yOffset, message, 0x40, 0x7f,
                            false, theme_.colorController, theme_.colorController,
                            state.layout.x(left), yOffset,
-                           cc_width, graphHeightForRow(Y_CC));
+                           cc_width, graphHeightForRow(state, Y_CC));
     }
     
-    int graphHeightForRow(int spacing, int minimum = 1) const
+    int graphHeightForRow(const ChannelPaintState& state, int spacing, int minimum = 1) const
     {
         // A restored settings file can contain values outside the three UI choices.
         const auto rows = std::clamp(settingsManager_->getSettings().getControlGraphHeight(), minimum, 3);
-        return HEIGHT_INDICATOR + (spacing + theme_.labelHeight() + HEIGHT_INDICATOR) * rows;
+        return HEIGHT_INDICATOR + (spacing + state.labelHeight + HEIGHT_INDICATOR) * rows;
     }
 
     /** Paints mini-graph/bar for current value/history. */
@@ -852,6 +857,11 @@ struct DevicePainter
             g.setColour(theme_.colorTrack);
             if (graphHeight <= 0)
                 return;
+            if (!g.clipRegionIntersects({graphLeft, graphTop, graphWidth, graphHeight}))
+            {
+                yOffset += graphHeight;
+                return;
+            }
             g.fillRect(graphLeft, graphTop,
                        graphWidth, graphHeight);
             
