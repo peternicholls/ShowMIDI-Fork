@@ -858,4 +858,3 @@ void SettingsComponent::paint(Graphics& g) { pimpl_->paint(g); }
 void SettingsComponent::resized()          { pimpl_->resized(); }
 void SettingsComponent::updateDimensions() { pimpl_->updateDimensions(); }
 }
-

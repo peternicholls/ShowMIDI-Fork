@@ -472,7 +472,7 @@ struct DevicePainter
             if (!isExpired(state.time_, param.current_.time_))
             {
                 y_offset += Y_PARAM;
-                
+
                 // Reserve disjoint cells even when a long RPN description is shown.
                 const int left = state.layout.stackControllers() ? X_CHANNEL : X_PARAM;
                 const int x = state.layout.x(left);
@@ -480,7 +480,7 @@ struct DevicePainter
                 const int labelWidth = param_width * 2 / 5;
                 const int valueStart = labelWidth + state.layout.x(2);
                 const int valueWidth = param_width - valueStart;
-                
+
                 // draw the parameter text
                 g.setColour(theme_.colorController);
                 g.setFont(state.labelFont);
@@ -551,13 +551,13 @@ struct DevicePainter
                         }
                     }
                 }
-                
+
                 if (valueWidth > 0)
                     g.drawFittedText(param_text, x + valueStart, y_offset,
                                      valueWidth, state.dataHeight, Justification::centredRight, 1);
 
                 y_offset += state.labelHeight;
-                
+
                 // draw value indicator
                 paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
                                    bidirectional, colourPositive, colourNegative,
@@ -1043,7 +1043,7 @@ struct MidiDeviceComponent::Pimpl
         model.showTestData(deviceInfo_);
 #endif
     }
-    
+
     ~Pimpl()
     {
         if (queue_) queue_->detach(session_);
@@ -1080,7 +1080,7 @@ struct MidiDeviceComponent::Pimpl
     void render()
     {
         const auto t = Time::getCurrentTime();
-        
+
         drain();
         if (model.dirty_ || (t - lastRender_).inMilliseconds() >= graphUnitMs)
         {

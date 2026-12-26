@@ -215,4 +215,3 @@ namespace showmidi
         *this = Theme::getDefault();
     }
 }
-

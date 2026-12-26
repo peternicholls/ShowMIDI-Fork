@@ -79,4 +79,3 @@ namespace showmidi
         void handleAsyncUpdate() override { applySettings(); }
     };
 }
-

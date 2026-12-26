@@ -154,4 +154,3 @@ namespace showmidi
     void ShowMidiApplication::setWindowWidthForMainLayout(int width) { pimpl_->setWindowWidthForMainLayout(width); }
     void ShowMidiApplication::storeSettings()                        { pimpl_->storeSettings(); }
 }
-

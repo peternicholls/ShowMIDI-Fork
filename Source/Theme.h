@@ -79,4 +79,3 @@ namespace showmidi
         Colour(0xFFFFAB2B)  // colorController
     };
 }
-

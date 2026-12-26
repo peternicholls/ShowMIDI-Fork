@@ -26,13 +26,13 @@ struct DeviceState
     static constexpr int TIMESTAMP_QUEUE_SIZE = 48;
     static constexpr double BPM_MIN = 20.0;
     static constexpr double BPM_MAX = 360.0;
-    
+
     void showTestData(MidiDeviceInfo& deviceInfo_)
     {
         const auto t = Time::getCurrentTime();
-        
+
         deviceInfo_ = {"MIDI Instrument Name", deviceInfo_.identifier};
-        
+
         auto& sysex = channels_.sysex_;
         sysex.time_ = t;
         sysex.length_ = 0xC;
@@ -40,14 +40,14 @@ struct DeviceState
             0x1, 0x2, 0xA, 0x7F, 0x0, 0xFE, 0x0, 0xAA, 0x1, 0x7E,
             0x1, 0x2, 0xA, 0x7F, 0x0, 0xFE, 0x0, 0xAA, 0x1, 0x7E};
         memcpy(sysex.data_, data, Sysex::MAX_SYSEX_DATA);
-        
+
         auto& clock = channels_.clock_;
         clock.bpm_ = 111.1;
         clock.timeBpm_ = t;
         clock.timeStart_ = t;
         clock.timeContinue_ = t;
         clock.timeStop_ = t;
-        
+
         auto& channel1 = channels_.channel_[0];
         channel1.mpeManager_ = true;
         channel1.mpeMember_ = MpeMember::mpeLower;
@@ -94,7 +94,7 @@ struct DeviceState
         channel1.hrccs_.time_ = t;
         channel1.hrccs_.param_[7].current_.time_ = t;
         channel1.hrccs_.param_[7].current_.value_ = 64 << 7 | 32 ;
-        
+
         auto& channel16 = channels_.channel_[15];
         channel16.time_ = t;
         channel16.programChange_.current_.value_ = 127;
@@ -121,11 +121,11 @@ struct DeviceState
         channel16.controlChanges_.controlChange_[127].current_.value_ = 100;
         channel16.controlChanges_.controlChange_[127].current_.time_ = t;
     }
-    
+
     /** Handles incoming MIDI messages and updates state. */
     void apply(const MidiMessage& msg, Time t)
     {
-        
+
         if (msg.isSysEx())
         {
             auto& sysex = channels_.sysex_;
@@ -136,18 +136,18 @@ struct DeviceState
             dirty_ = true;
             return;
         }
-        
+
         if (msg.isMidiClock())
         {
             auto ts_secs = msg.getTimeStamp();
-            
+
             // keep a queue of MIDI clock timestamps, never exceeding TIMESTAMP_QUEUE_SIZE
             midiTimeStamps_.push_front(ts_secs);
             while (midiTimeStamps_.size() > TIMESTAMP_QUEUE_SIZE)
             {
                 midiTimeStamps_.pop_back();
             }
-            
+
             // calculate the average across all the queued timestamps
             // this will be used to filter out outliers
             auto avg_ts = 0.0;
@@ -156,7 +156,7 @@ struct DeviceState
                 avg_ts += midiTimeStamps_[i];
             }
             avg_ts /= midiTimeStamps_.size();
-            
+
             // only keep timestamps that are within 1% deviation of the average
             std::vector<double> keep;
             for (size_t i = 0; i < midiTimeStamps_.size(); i++)
@@ -166,7 +166,7 @@ struct DeviceState
                     keep.push_back(midiTimeStamps_[i]);
                 }
             }
-            
+
             // if we have at least four valid timestamps, calculate the bpm
             if (keep.size() > 4)
             {
@@ -177,11 +177,11 @@ struct DeviceState
                     sum += fabs(keep[i] - keep[i + 1]);
                 }
                 sum /= size;
-                
+
                 if (!(sum > 0.0)) return;
                 auto bpm = std::round(600.0 / sum / 24.0) / 10.0;
                 bpm = std::min(std::max(bpm, BPM_MIN), BPM_MAX);
-                
+
                 if (keep.size() > TIMESTAMP_QUEUE_SIZE / 2)
                 {
                     auto& clock = channels_.clock_;
@@ -216,23 +216,23 @@ struct DeviceState
             midiTimeStamps_.clear();
             return;
         }
-        
+
         if (msg.getChannel() <= 0)
         {
             return;
         }
-        
+
         ChannelMessage* channel_message = nullptr;
-        
+
         auto& channel = channels_.channel_[msg.getChannel() - 1];
         if (msg.isNoteOn())
         {
             auto& notes = channel.notes_;
             notes.time_ = t;
-            
+
             auto& note_off = notes.noteOff_[msg.getNoteNumber()];
             note_off.current_.time_ = Time();
-            
+
             auto& note_on = notes.noteOn_[msg.getNoteNumber()];
             note_on.current_.value_ = msg.getVelocity();
             channel_message = &note_on;
@@ -241,7 +241,7 @@ struct DeviceState
         {
             auto& notes = channel.notes_;
             notes.time_ = t;
-            
+
             auto& note_off = notes.noteOff_[msg.getNoteNumber()];
             note_off.current_.value_ = msg.getVelocity();
             channel_message = &note_off;
@@ -250,7 +250,7 @@ struct DeviceState
         {
             auto& notes = channel.notes_;
             notes.time_ = t;
-            
+
             auto& note_on = notes.noteOn_[msg.getNoteNumber()];
             channel_message = &note_on.polyPressure_;
             collectHistory(channel_message);
@@ -260,10 +260,10 @@ struct DeviceState
         {
             auto& control_changes = channel.controlChanges_;
             control_changes.time_ = t;
-            
+
             auto number = msg.getControllerNumber();
             auto value = msg.getControllerValue();
-            
+
             switch (number)
             {
                 case 98:
@@ -312,7 +312,7 @@ struct DeviceState
                                 {
                                     lsb_value = 127;
                                 }
-                                
+
                                 // see bullets 3, 4, 5 above
                                 handle14BitControlChangeValue(t, channel, msb_number, msb_value, lsb_value);
                             }
@@ -339,7 +339,7 @@ struct DeviceState
                     }
                     break;
             }
-            
+
             channel_message = &control_changes.controlChange_[number];
             collectHistory(channel_message);
             channel_message->current_.value_ = value;
@@ -361,7 +361,7 @@ struct DeviceState
             collectHistory(channel_message);
             channel_message->current_.value_ = msg.getPitchWheelValue();
         }
-        
+
         if (channel_message != nullptr)
         {
             channel_message->current_.time_ = t;
@@ -369,7 +369,7 @@ struct DeviceState
             dirty_ = true;
         }
     }
-    
+
     void handle14BitControlChangeValue(const Time& t, ActiveChannel& channel, int number, int msbValue, int lsbValue)
     {
         auto was_rpn_or_nrpn = false;
@@ -378,41 +378,41 @@ struct DeviceState
         {
             was_rpn_or_nrpn = handleDataEntryControlChange(t, channel, msbValue, lsbValue);
         }
-        
+
         // handle Hi-Res Control Change
         if (!was_rpn_or_nrpn)
         {
-            
+
             auto& hrcc = channel.hrccs_;
             collectHistory(&hrcc.param_[number]);
-            
+
             hrcc.time_ = t;
             hrcc.param_[number].current_.time_ = t;
             // see bullet 2 above
             hrcc.param_[number].current_.value_ = (msbValue << 7) + lsbValue;
         }
     }
-    
+
     bool handleDataEntryControlChange(const Time& t, ActiveChannel& channel, int msbValue, int lsbValue)
     {
-        
+
         if (channel.lastRpnMsb_ != 127 || channel.lastRpnLsb_ != 127)
         {
             auto rpn_number = (channel.lastRpnMsb_ << 7) + channel.lastRpnLsb_;
             auto rpn_value = (msbValue << 7) + lsbValue;
             auto& rpns = channel.rpns_;
             collectHistory(&rpns.param_[rpn_number]);
-            
+
             rpns.time_ = t;
             rpns.param_[rpn_number].current_.time_ = t;
             rpns.param_[rpn_number].current_.value_ = rpn_value;
-            
+
             // handle MPE activation message
             if (rpn_number == 6 && msbValue <= 0xf)
             {
                 channels_.handleMpeActivation(t, channel, msbValue);
             }
-            
+
             return true;
         }
         // handle NRPN
@@ -422,17 +422,17 @@ struct DeviceState
             auto nrpn_value = (msbValue << 7) + lsbValue;
             auto& nrpns = channel.nrpns_;
             collectHistory(&nrpns.param_[nrpn_number]);
-            
+
             nrpns.time_ = t;
             nrpns.param_[nrpn_number].current_.time_ = t;
             nrpns.param_[nrpn_number].current_.value_ = nrpn_value;
-            
+
             return true;
         }
-        
+
         return false;
     }
-    
+
     void collectHistory(ChannelMessage* message)
     {
         if (message->current_.time_.toMilliseconds() > 0)
@@ -441,7 +441,7 @@ struct DeviceState
                               [](const TimedValue& value) { return value.time_.toMilliseconds(); });
         }
     }
-    
+
     void apply(const DisplayEvent& event)
     {
         const auto status = event.bytes[0];
@@ -477,11 +477,11 @@ struct DeviceState
             pausedTime_ = Time::getCurrentTime();
             pausedChannels_ = channels_;
         }
-        
+
         dirty_ = true;
         paused_ = paused;
     }
-    
+
     void resetChannelData()
     {
         channels_.reset();
@@ -489,7 +489,7 @@ struct DeviceState
         midiTimeStamps_.clear();
         dirty_ = true;
     }
-    
+
 
     void prepareFrame(Time now, int timeout)
     {
@@ -518,7 +518,7 @@ struct DeviceState
     template<class Expired>
     void pruneParameters(Time t, Parameters& params, Expired isExpired)
     {
-        
+
         auto it_param = params.param_.begin();
         while (it_param != params.param_.end())
         {
@@ -532,6 +532,6 @@ struct DeviceState
             }
         }
     }
-    
+
 };
 }

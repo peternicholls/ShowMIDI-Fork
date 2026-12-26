@@ -167,4 +167,3 @@ void MainLayoutComponent::filesDropped(const StringArray& f, int, int)  { pimpl_
 void MainLayoutComponent::resized()         { pimpl_->resized(); }
 int MainLayoutComponent::getSidebarWidth()  { return pimpl_->getSidebarWidth(); }
 }
-
