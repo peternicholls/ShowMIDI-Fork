@@ -1,0 +1,32 @@
+# Linux history and timing checks
+
+The Debian 12 arm64 GCC 12.2 Release probe uses the pinned JUCE 7.0.12 and Xvfb. Install a usable font family for JUCE. The minimal container initially had no fonts and produced blank text. The measurements below use fonts-dejavu-core and JUCE_FONT_PATH=/usr/share/fonts/truetype/dejavu.
+
+From the repository root, build the opt-in native target as described in [the native report](README.md). Run these commands in the same environment.
+
+```sh
+export JUCE_FONT_PATH=/usr/share/fonts/truetype/dejavu
+cmake --build build/strict --target ShowMIDINative -j2
+xvfb-run -a build/strict/ShowMIDINative --sustained
+xvfb-run -a build/strict/ShowMIDINative --timing
+xvfb-run -a build/strict/ShowMIDINative --graph-timing 2
+xvfb-run -a build/strict/ShowMIDINative --reuse-graph 2
+xvfb-run -a build/strict/ShowMIDINative --graphs /tmp/showmidi-graphs-1 1
+xvfb-run -a build/strict/ShowMIDINative --graphs /tmp/showmidi-graphs-2 2
+```
+
+## History
+
+The model receives 131,072 CC updates across 128 rows with timestamps advanced by 50 ms per tick. The 51.2 seconds are simulated. Pause at tick 255 and resume at 511. No painting occurs during the burst. Each row reaches 512 samples and retains the latest value. Resident memory was 6,148 KiB initially and 8,268 KiB at ticks 255, 511, 767 and 1,023. The 65,536 slots contain 1,048,576 bytes of sample payload. Allocator and paused-copy overhead are included in RSS.
+
+Before the reset fix, all 65,536 slots remained allocated after reset. Reset now releases each history vector on the message thread. The rerun retained zero slots and reported 6,868 KiB RSS after reset and 6,120 KiB after destroying the state. RSS depends on allocator behaviour. The test exercises the reset path used by device removal. Physical removal remains unverified here.
+
+## Rendering and latency
+
+Component snapshots use 12 real-time CC and bend updates at 55 ms intervals. Bar and graph captures at forced scales [1× bar](linux/bar-1x.png), [1× graph](linux/graph-1x.png), [2× bar](linux/bar-2x.png), and [2× graph](linux/graph-2x.png) include the full component height. The fixture enlarges the component to at least 800 pixels for capture. These are offscreen JUCE snapshots.
+
+Ten alternating-process runs of the default bar fixture at 1× showed p95 drain plus snapshot of 0.248–0.338 ms. Maximums of 5.18–5.72 ms occurred at frame zero. Snapshot thread CPU was 5.10–5.64 ms. The earlier 4.586 ms frame at index 686 did not recur in this fixture.
+
+Graph mode at 2× showed later CPU-heavy snapshots in three paired runs. For example, frame 44 took 116.87 ms wall, with 116.86 ms of snapshot thread CPU. The reused-image variant also showed later spikes, including 60.25 ms wall at frame 564. Occasional drain wall stalls occurred separately. The synthetic synchronous snapshot loop is unlike a host's asynchronous repaint scheduling. A temporary SIGPROF stack sampler found JUCE software fills, FreeType glyph and kerning work, and font construction among sampled stacks. The sampler did not establish the cause of the rare extremes. Linux perf events were denied by container permissions. Real host latency remains unverified.
+
+The timing probe reports per-frame wall and snapshot thread CPU for frames at or above 1 ms. Reused-image mode clears and repaints an existing image. Each run also checks unchanged MIDI bytes and 100 editor teardown cycles. Recheck after layout or font changes and on native Linux hardware.

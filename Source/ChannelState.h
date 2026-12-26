@@ -39,7 +39,8 @@ namespace showmidi
         void resetChannelMessage()
         {
             current_.reset();
-            history_.clear();
+            // Reset also releases graph storage after a device/session ends.
+            std::vector<TimedValue>().swap(history_);
         }
     };
     
