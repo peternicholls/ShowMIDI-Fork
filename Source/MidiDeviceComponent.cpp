@@ -463,7 +463,13 @@ struct DevicePainter
             {
                 y_offset += Y_PARAM;
                 
-                int param_width = state.layout.rowWidthFrom(X_PARAM, X_PARAM_DATA);
+                // Reserve disjoint cells even when a long RPN description is shown.
+                const int left = state.layout.stackControllers() ? X_CHANNEL : X_PARAM;
+                const int x = state.layout.x(left);
+                const int param_width = state.layout.rowWidthFrom(left, X_PARAM_DATA);
+                const int labelWidth = param_width * 2 / 5;
+                const int valueStart = labelWidth + state.layout.x(2);
+                const int valueWidth = param_width - valueStart;
                 
                 // draw the parameter text
                 g.setColour(theme_.colorController);
@@ -475,11 +481,11 @@ struct DevicePainter
                     case PARAM_RPN: name = "RPN"; break;
                     case PARAM_NRPN: name = "NRPN"; break;
                 }
-                drawRowText(g, name + String(" ") + output14Bit(number),
-                           state.layout.x(X_PARAM), y_offset,
-                           param_width, theme_.labelHeight(),
-                           Justification::centredLeft);
-                
+                if (labelWidth > 0)
+                    g.drawFittedText(name + String(" ") + output14Bit(number),
+                                     x, y_offset, labelWidth, theme_.labelHeight(),
+                                     Justification::centredLeft, 1);
+
                 // draw the parameter value
                 g.setColour(theme_.colorData);
                 g.setFont(theme_.fontData());
@@ -536,17 +542,16 @@ struct DevicePainter
                     }
                 }
                 
-                drawRowText(g, param_text,
-                           state.layout.x(X_PARAM), y_offset,
-                           param_width, theme_.dataHeight(),
-                           Justification::centredRight);
-                
+                if (valueWidth > 0)
+                    g.drawFittedText(param_text, x + valueStart, y_offset,
+                                     valueWidth, theme_.dataHeight(), Justification::centredRight, 1);
+
                 y_offset += theme_.labelHeight();
                 
                 // draw value indicator
                 paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
                                    bidirectional, colourPositive, colourNegative,
-                                   state.layout.x(X_PARAM), y_offset,
+                                   x, y_offset,
                                    param_width, HEIGHT_INDICATOR + (Y_PARAM + theme_.labelHeight() + HEIGHT_INDICATOR) * std::max(2, settingsManager_->getSettings().getControlGraphHeight()));
             }
         }

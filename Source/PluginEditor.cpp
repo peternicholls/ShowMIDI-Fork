@@ -157,7 +157,7 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     
     void resized(int height)
     {
-        layout_->setBounds(0, 0, layout_->getWidth(), height);
+        layout_->setBounds(0, 0, owner_->getWidth(), height);
     }
     
     bool isPlugin() override
@@ -231,7 +231,7 @@ void ShowMIDIPluginAudioProcessorEditor::paint(Graphics& g)
 
 void ShowMIDIPluginAudioProcessorEditor::resized()
 {
-    if (pimpl_.get() && isVisible() && getHeight() > 0)
+    if (pimpl_.get() && getHeight() > 0)
     {
         pimpl_->resized(getHeight());
     }

@@ -47,14 +47,15 @@ struct MainLayoutComponent::Pimpl : public SidebarListener, public KeyListener
         sidebar_->setBounds(0, 0, getSidebarWidth(), sm::scaled(showmidi::layout::DEFAULT_WINDOW_HEIGHT, *owner_));
         owner_->addAndMakeVisible(sidebar_.get());
         
-        auto default_width = showmidi::layout::STANDARD_WIDTH + showmidi::layout::SCROLLBAR_THICKNESS;
+        const auto scrollbar = sm::scaled(showmidi::layout::SCROLLBAR_THICKNESS, *owner_);
+        auto default_width = sm::getStandardWidth() + scrollbar;
         if (type == MainLayoutType::layoutStandalone)
         {
             default_width += showmidi::layout::MIDI_DEVICE_SPACING * 2;
         }
         viewport_->setScrollOnDragMode(Viewport::ScrollOnDragMode::all);
         viewport_->setScrollBarsShown(true, true);
-        viewport_->setScrollBarThickness(showmidi::layout::SCROLLBAR_THICKNESS);
+        viewport_->setScrollBarThickness(scrollbar);
         viewport_->setViewedComponent(content, false);
         viewport_->setBounds(sidebar_->getWidth(), 0, default_width, sm::scaled(showmidi::layout::DEFAULT_WINDOW_HEIGHT, *owner_));
         owner_->addAndMakeVisible(viewport_.get());

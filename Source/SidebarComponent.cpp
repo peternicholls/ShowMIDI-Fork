@@ -31,9 +31,9 @@ namespace showmidi
 
     struct SidebarComponent::Pimpl : public Button::Listener, public DeviceListener
     {
-        inline static const int COLLAPSED_WIDTH = sm::scaled(sm::layout::SIDEBAR_COLLAPSED_WIDTH);
-        inline static const int Y_PORTLIST = sm::scaled(sm::layout::SIDEBAR_Y_PORTLIST);
-        inline static const int PORTLIST_BOTTOM_MARGIN = sm::scaled(sm::layout::SIDEBAR_PORTLIST_BOTTOM_MARGIN);
+        const int COLLAPSED_WIDTH = sm::scaled(sm::layout::SIDEBAR_COLLAPSED_WIDTH);
+        const int Y_PORTLIST = sm::scaled(sm::layout::SIDEBAR_Y_PORTLIST);
+        const int PORTLIST_BOTTOM_MARGIN = sm::scaled(sm::layout::SIDEBAR_PORTLIST_BOTTOM_MARGIN);
 
         Pimpl(SidebarComponent* owner, SettingsManager* settings, DeviceManager* deviceManager, SidebarType type, SidebarListener* listener) :
             owner_(owner),
