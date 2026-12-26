@@ -4,6 +4,7 @@ import os
 import platform
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,8 +36,12 @@ def package(build, system):
         }:
             raise RuntimeError(f"Unexpected packaging input: {path}")
     archive = build / f"ShowMIDI-{'macOS' if system == 'Darwin' else system}-Debug.tar.gz"
-    with tarfile.open(archive, "w:gz") as output:
-        output.add(product, arcname=product.name)
+    with tempfile.TemporaryDirectory() as temp:
+        if system == "Darwin":
+            from stage_macos import stage
+            product = stage(product, Path(temp))
+        with tarfile.open(archive, "w:gz") as output:
+            output.add(product, arcname=product.name)
     print(archive)
 
 
