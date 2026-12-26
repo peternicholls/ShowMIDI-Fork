@@ -35,7 +35,7 @@ namespace showmidi
         int dataHeight();
         
         String generateXml();
-        void parseXml(const String&);
+        bool parseXml(const String&);
         
         void randomize();
         void reset();
@@ -79,3 +79,4 @@ namespace showmidi
         Colour(0xFFFFAB2B)  // colorController
     };
 }
+

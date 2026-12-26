@@ -656,9 +656,8 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                 
                 auto url = chooser.getURLResult();
                 std::unique_ptr<InputStream> stream(URLInputSource(url).createInputStream());
-                auto content = stream->readEntireStreamAsString();
-                manager_->getSettings().getTheme().parseXml(content);
-                manager_->storeSettings();
+                if (stream && manager_->getSettings().getTheme().parseXml(stream->readEntireStreamAsString()))
+                    manager_->invalidateTheme();
             });
         }
         else if (buttonThatWasClicked == saveThemeButton_.get())
@@ -684,12 +683,14 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         else if (buttonThatWasClicked == randomThemeButton_.get())
         {
             manager_->getSettings().getTheme().randomize();
-            manager_->storeSettings();
+            manager_->invalidateTheme();
+            return;
         }
         else if (buttonThatWasClicked == resetThemeButton_.get())
         {
             manager_->getSettings().getTheme().reset();
-            manager_->storeSettings();
+            manager_->invalidateTheme();
+            return;
         }
         else if (buttonThatWasClicked == colorBackgroundButton_.get())
         {
@@ -732,6 +733,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         }
         else if (buttonThatWasClicked == closeButton_.get())
         {
+            manager_->commitThemePreview();
             owner_->setVisible(false);
         }
         
@@ -787,7 +789,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
             theme.colorController = Colour::fromString(value.toString());
         }
         
-        manager_->applySettings();
+        manager_->invalidateTheme(false);
     }
     
     SettingsComponent* const owner_;
@@ -852,3 +854,4 @@ void SettingsComponent::paint(Graphics& g) { pimpl_->paint(g); }
 void SettingsComponent::resized()          { pimpl_->resized(); }
 void SettingsComponent::updateDimensions() { pimpl_->updateDimensions(); }
 }
+

@@ -24,10 +24,47 @@
 
 namespace showmidi
 {
-    class SettingsManager
+    class SettingsManager : private juce::AsyncUpdater
     {
     public:
-        virtual ~SettingsManager() {};
+        virtual ~SettingsManager() { cancelPendingUpdate(); }
+
+        // Theme fields are colours only. Persist committed changes immediately
+        // and coalesce live colour-picker previews on the message thread.
+        void invalidateTheme(bool persist = true)
+        {
+            jassert(juce::MessageManager::getInstance()->isThisTheMessageThread());
+            if (!persist)
+            {
+                previewDirty_ = true;
+                triggerAsyncUpdate();
+                return;
+            }
+            cancelPendingUpdate();
+            previewDirty_ = false;
+            storeSettings(); // Both managers already repaint their root view.
+        }
+
+        void commitThemePreview()
+        {
+            if (previewDirty_) invalidateTheme();
+        }
+
+        void importThemeFiles(const StringArray& files)
+        {
+            auto& theme = getSettings().getTheme();
+            auto candidate = theme;
+            bool imported = false;
+            for (const auto& path : files)
+            {
+                if (!path.endsWithIgnoreCase(".svg")) continue;
+                if (!candidate.parseXml(File(path).loadFileAsString())) return;
+                imported = true;
+            }
+            if (!imported) return;
+            theme = candidate;
+            invalidateTheme();
+        }
         
         virtual bool isPlugin() = 0;
         virtual Component* getTopLevelComponent() = 0;
@@ -37,5 +74,9 @@ namespace showmidi
         virtual void storeSettings() = 0;
         
         virtual MidiDevicesListeners& getMidiDevicesListeners() = 0;
+    private:
+        bool previewDirty_ { false };
+        void handleAsyncUpdate() override { applySettings(); }
     };
 }
+

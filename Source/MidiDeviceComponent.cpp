@@ -1548,7 +1548,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         for (auto file : files)
         {
-            if (file.endsWith(".svg"))
+            if (file.endsWithIgnoreCase(".svg"))
             {
                 return true;
             }
@@ -1559,14 +1559,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     
     void filesDropped(const StringArray& files, int, int)
     {
-        for (auto file : files)
-        {
-            theme_.parseXml(File(file).loadFileAsString());
-        }
-        
-        owner_->getParentComponent()->repaint();
-        
-        settingsManager_->storeSettings();
+        settingsManager_->importThemeFiles(files);
     }
     
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Pimpl)

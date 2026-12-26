@@ -105,8 +105,10 @@ namespace showmidi
         return result;
     }
     
-    void Theme::parseXml(const String& content)
+    bool Theme::parseXml(const String& content)
     {
+        Theme candidate = *this;
+        bool matched = false;
         XmlDocument xml(content);
         std::unique_ptr<XmlElement> svg = xml.getDocumentElement();
         if (svg && svg->getTagName().toLowerCase() == "svg")
@@ -115,38 +117,39 @@ namespace showmidi
             {
                 auto id = element->getStringAttribute("id", "").toLowerCase();
                 auto fill = convertSvgColor(element->getStringAttribute("fill", "").toLowerCase());
-                if (id.isNotEmpty() && fill.isNotEmpty())
-                {
-                    auto colour = Colour::fromString(fill);
-                    
-                    // support the native theme SVG format
-                    if      (id == "background") colorBackground = colour;
-                    else if (id == "sidebar")    colorSidebar = colour;
-                    else if (id == "seperator")  colorSeperator = colour;
-                    else if (id == "track")      colorTrack = colour;
-                    else if (id == "label")      colorLabel = colour;
-                    else if (id == "data")       colorData = colour;
-                    else if (id == "positive")   colorPositive = colour;
-                    else if (id == "negative")   colorNegative = colour;
-                    else if (id == "controller") colorController = colour;
-                    
-                    // support the Hundred Rabbits theme SVG format
-                    else if (id == "f_high")    colorData = colour;
-                    else if (id == "f_med")     colorLabel = colour;
-                    else if (id == "f_low")     colorController = colour;
-                    else if (id == "f_inv")     colorPositive = colour;
-                    else if (id == "b_high")    colorTrack = colour;
-                    else if (id == "b_med")     colorSeperator = colour;
-                    else if (id == "b_low")     colorSidebar = colour;
-                    else if (id == "b_inv")     colorNegative = colour;
-                }
+                // Parse into a copy so a bad swatch never leaves a partial theme.
+                Colour* target = nullptr;
+                if (id == "background") target = &candidate.colorBackground;
+                else if (id == "sidebar") target = &candidate.colorSidebar;
+                else if (id == "seperator") target = &candidate.colorSeperator;
+                else if (id == "track") target = &candidate.colorTrack;
+                else if (id == "label") target = &candidate.colorLabel;
+                else if (id == "data") target = &candidate.colorData;
+                else if (id == "positive") target = &candidate.colorPositive;
+                else if (id == "negative") target = &candidate.colorNegative;
+                else if (id == "controller") target = &candidate.colorController;
+                else if (id == "f_high") target = &candidate.colorData;
+                else if (id == "f_med") target = &candidate.colorLabel;
+                else if (id == "f_low") target = &candidate.colorController;
+                else if (id == "f_inv") target = &candidate.colorPositive;
+                else if (id == "b_high") target = &candidate.colorTrack;
+                else if (id == "b_med") target = &candidate.colorSeperator;
+                else if (id == "b_low") target = &candidate.colorSidebar;
+                else if (id == "b_inv") target = &candidate.colorNegative;
+                else if (id == "separator") target = &candidate.colorSeperator;
+                if (target == nullptr) continue;
+                if (fill.isEmpty()) return false;
+                *target = Colour::fromString(fill);
+                matched = true;
             }
         }
+        if (matched) *this = candidate;
+        return matched;
     }
-    
+
     String Theme::convertSvgColor(const String& colour)
     {
-        if (colour.length() != 7 || !colour.startsWith("#"))
+        if (colour.length() != 7 || !colour.startsWith("#") || !colour.substring(1).containsOnly("0123456789abcdefABCDEF"))
         {
             return String();
         }
@@ -202,3 +205,4 @@ namespace showmidi
         *this = Theme::getDefault();
     }
 }
+

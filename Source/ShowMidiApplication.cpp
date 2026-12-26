@@ -65,7 +65,7 @@ namespace showmidi
             settings_.storeTheme();
             settings_.flush();
             
-            mainWindow_->repaint();
+            if (mainWindow_) mainWindow_->repaint();
         }
 
         UwynLookAndFeel lookAndFeel_;
@@ -105,6 +105,7 @@ namespace showmidi
     
     void ShowMidiApplication::shutdown()
     {
+        commitThemePreview();
         pimpl_->mainWindow_ = nullptr;
     }
     
@@ -134,6 +135,7 @@ namespace showmidi
     
     void ShowMidiApplication::applySettings()
     {
+        if (!pimpl_->mainWindow_) return;
         pimpl_->mainWindow_->setAlwaysOnTop(pimpl_->settings_.getWindowPosition() == WindowPosition::windowAlwaysOnTop);
         pimpl_->mainWindow_->repaint();
     }
@@ -152,3 +154,4 @@ namespace showmidi
     void ShowMidiApplication::setWindowWidthForMainLayout(int width) { pimpl_->setWindowWidthForMainLayout(width); }
     void ShowMidiApplication::storeSettings()                        { pimpl_->storeSettings(); }
 }
+

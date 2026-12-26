@@ -105,7 +105,7 @@ struct MainLayoutComponent::Pimpl : public SidebarListener, public KeyListener
     {
         for (auto file : files)
         {
-            if (file.endsWith(".svg"))
+            if (file.endsWithIgnoreCase(".svg"))
             {
                 return true;
             }
@@ -116,14 +116,7 @@ struct MainLayoutComponent::Pimpl : public SidebarListener, public KeyListener
     
     void filesDropped(const StringArray& files)
     {
-        for (auto file : files)
-        {
-            settingsManager_->getSettings().getTheme().parseXml(File(file).loadFileAsString());
-        }
-        
-        owner_->repaint();
-        
-        settingsManager_->storeSettings();
+        settingsManager_->importThemeFiles(files);
     }
     
     void resized()
@@ -173,3 +166,4 @@ void MainLayoutComponent::filesDropped(const StringArray& f, int, int)  { pimpl_
 void MainLayoutComponent::resized()         { pimpl_->resized(); }
 int MainLayoutComponent::getSidebarWidth()  { return pimpl_->getSidebarWidth(); }
 }
+
