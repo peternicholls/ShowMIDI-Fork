@@ -254,6 +254,7 @@ if(SHOWMIDI_NATIVE_TESTS)
         target_link_libraries(ShowMIDI${probe} PRIVATE ShowMIDI)
     endfunction()
     showmidi_native_probe(Native)
+    showmidi_native_probe(ThemeRegression)
     showmidi_native_probe(DeviceStateReplay)
     add_test(NAME DeviceStateReplay COMMAND ShowMIDIDeviceStateReplay)
     # The replay tests use assert even in the Release verification build.
