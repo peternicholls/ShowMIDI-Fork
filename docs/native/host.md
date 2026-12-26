@@ -32,3 +32,15 @@ disposes it. Compile with `swiftc tests/VirtualController.swift -o
 /tmp/showmidi-virtual-controller`. MIDI is broadcast from the new source,
 so use an isolated test environment and select a software instrument
 track without external MIDI routing.
+
+## Logic Pro
+
+Logic Pro 13.0.1 loaded the staged AU as a MIDI FX in a new disposable
+software-instrument project. The editor opened and its graph control
+responded. Playback of an imported synthetic controller sequence and a
+separate temporary CoreMIDI source were tried. The editor showed the
+ShowMIDI heading without channel rows in these attempts. The source's
+delivery to the Logic track was not independently established, so live
+display and DAW pass-through remain unverified. The test projects were
+discarded and the temporary AU registration and MIDI source removed.
+No physical MIDI device was tested.
