@@ -243,16 +243,35 @@ private:
 
 ### DPI Scaling
 
-All dimensional values in UI code MUST use the `sm::scaled()` utility:
+Keep logical dimensions in `Source/LayoutConstants.h`. Scale a logical edge once with
+`sm::scaled()` or use `DeviceLayout` for MIDI rows. It snapshots the primary display
+scale used by `sm::getStandardWidth()` and the current component width for clipping.
+The integer helpers truncate. For a logical span [23,126) at 125%, use
+157 − 28 = 129, rather than truncating 103 × 1.25 to 128. Use the same edge for
+neighbouring fields. Skip empty spans. Never force a minimum wider than the space.
 
-```cpp
-// ✅ Correct
-button.setBounds(sm::scaled(10), sm::scaled(20), 
-                 sm::scaled(100), sm::scaled(30));
+Component bounds, theme font heights and `getStandardWidth()` are already in drawing
+units. Do not scale these again or add a Graphics transform. In PluginEditor the
+initial width includes the sidebar, device and scrollbar minimum. Height and scrollbar
+use component-relative scaling. StandaloneWindow centres the supplied layout on
+desktop. Check mixed displays explicitly because primary and component scales may differ.
 
-// ❌ Wrong
-button.setBounds(10, 20, 100, 30);
-```
+#### Desktop DPI checklist
+
+1. Compare the same build configuration, default theme and `showTestData()` fixture
+   before and after the change. Capture the initial state immediately before expiry.
+   Exercise clock, SysEx, MPE, notes, CC, parameter and pitch rows in graph and bar modes.
+2. Record revision, OS, backend, requested and effective scale, and both standalone
+   and plug-in sizes. Check macOS standard and Retina, Windows 100/125/150/200%,
+   Linux GDK_SCALE=1 and 2. Resize to minimum, move between displays where possible,
+   close and reopen. Check controls, clipping, assertions, alignment and hit targets.
+3. Compare captures. The original 1× separator starts at 24 (23 + 1) and spans 103.
+   At width 150 the old CC span was −51. Expect controllers below notes when the
+   second column cannot fit, and SysEx bytes wrapped within the component. Record
+   any other changes with screenshots and reproduction steps on #33.
+4. Run the display-independent check from the repository root with
+   `c++ -std=c++17 tests/DeviceLayoutCheck.cpp -o /tmp/device-layout && /tmp/device-layout`.
+   This covers altered standard widths and narrow bounds. It cannot certify rendering.
 
 ### EditorConfig
 

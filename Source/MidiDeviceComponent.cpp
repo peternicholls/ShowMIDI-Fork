@@ -23,12 +23,12 @@
  *
  * Displays live MIDI channel activity, controls, and system messages in a single DPI-aware view.
  */
-// TODO: Refactor header underline drawing into a helper function!
 
 #include "MidiDeviceComponent.h"
 #include "ChannelState.h"
 #include "DpiScaling.h"
 #include "LayoutConstants.h"
+#include "DeviceLayout.h"
 
 namespace showmidi
 {
@@ -558,8 +558,15 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         Time time_;
         int offset_ { 0 };
+        DeviceLayout layout;
     };
     
+    static void drawRowText(Graphics& g, const String& text, int x, int y, int width, int height, Justification alignment)
+    {
+        if (width > 0 && height > 0)
+            g.drawText(text, x, y, width, height, alignment);
+    }
+
     /** Main paint routine for the MIDI device view. */
     void paint(Graphics& g)
     {
@@ -574,7 +581,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         }
         
         // draw the data for each channel
-        ChannelPaintState state = { t, 0 };
+        ChannelPaintState state = { t, 0, { sm::dpiScale(), owner_->getWidth() } };
         
         // draw MIDI port name
         auto port_name = deviceInfo_.name;
@@ -584,9 +591,9 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         }
         g.setFont(theme_.fontLabel());
         g.setColour(theme_.colorData);
-        g.drawText(port_name,
-                   X_PORT, Y_PORT,
-                   owner_->getWidth(), theme_.labelHeight(),
+        drawRowText(g, port_name,
+                   state.layout.x(X_PORT), Y_PORT,
+                   state.layout.rowWidthFrom(X_PORT), theme_.labelHeight(),
                    Justification::centredLeft);
         
         state.offset_ = Y_PORT + theme_.labelHeight();
@@ -633,6 +640,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             state.offset_ = paintParameters(g, state, PARAM_RPN, channel_messages.rpns_);
             state.offset_ = paintParameters(g, state, PARAM_NRPN, channel_messages.nrpns_);
             int notes_bottom = paintNotes(g, state, channel_messages);
+            if (state.layout.stackControllers())
+                state.offset_ = std::max(state.offset_, notes_bottom);
             int control_changes_bottom = paintControlChanges(g, state, channel_messages);
             
             state.offset_ = std::max(state.offset_, std::max(notes_bottom, control_changes_bottom));
@@ -666,6 +675,13 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         return lastHeight_;
     }
     
+    void drawHeaderLine(Graphics& g, const DeviceLayout& metrics, int y)
+    {
+        g.setColour(theme_.colorSeperator);
+        if (metrics.headerWidth() > 0)
+            g.drawRect(metrics.x(metrics.headerLeft()), y, metrics.headerWidth(), HEIGHT_SEPARATOR);
+    }
+
     void paintClock(Graphics& g, ChannelPaintState& state, Clock& clock)
     {
         auto show_bpm = !isExpired(state.time_, clock.timeBpm_);
@@ -681,14 +697,14 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         
         state.offset_ += Y_CLOCK;
         
-        int clock_width = getStandardWidth() - X_PARAM - X_CLOCK_BPM;
+        int clock_width = state.layout.rowWidthFrom(X_PARAM, X_CLOCK_BPM);
         
         // draw clock header
         g.setColour(theme_.colorData);
         g.setFont(theme_.fontLabel());
-        g.drawText(String("CLOCK"),
-                   X_CLOCK, state.offset_,
-                   getStandardWidth() - X_CLOCK, theme_.labelHeight(),
+        drawRowText(g, String("CLOCK"),
+                   state.layout.x(X_CLOCK), state.offset_,
+                   state.layout.rowWidthFrom(X_CLOCK), theme_.labelHeight(),
                    Justification::centredLeft);
         
         // draw BPM
@@ -696,15 +712,15 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         {
             g.setColour(theme_.colorController);
             g.setFont(theme_.fontLabel());
-            g.drawText("BPM",
-                       X_PARAM, state.offset_,
+            drawRowText(g, "BPM",
+                       state.layout.x(X_PARAM), state.offset_,
                        clock_width, theme_.labelHeight(),
                        Justification::centredLeft);
             
             g.setColour(theme_.colorData);
             g.setFont(theme_.fontData());
-            g.drawText(outputBpm(clock.bpm_),
-                       X_PARAM, state.offset_,
+            drawRowText(g, outputBpm(clock.bpm_),
+                       state.layout.x(X_PARAM), state.offset_,
                        clock_width, theme_.dataHeight(),
                        Justification::centredRight);
             
@@ -718,8 +734,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             {
                 g.setColour(theme_.colorPositive);
                 g.setFont(theme_.fontLabel());
-                g.drawText("START",
-                           X_PARAM, state.offset_,
+                drawRowText(g, "START",
+                           state.layout.x(X_PARAM), state.offset_,
                            clock_width, theme_.labelHeight(),
                            Justification::centredLeft);
             }
@@ -728,8 +744,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             {
                 g.setColour(theme_.colorPositive);
                 g.setFont(theme_.fontLabel());
-                g.drawText("CONT",
-                           X_PARAM, state.offset_,
+                drawRowText(g, "CONT",
+                           state.layout.x(X_PARAM), state.offset_,
                            clock_width, theme_.labelHeight(),
                            Justification::centred);
             }
@@ -738,8 +754,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             {
                 g.setColour(theme_.colorNegative);
                 g.setFont(theme_.fontLabel());
-                g.drawText("STOP",
-                           X_PARAM, state.offset_,
+                drawRowText(g, "STOP",
+                           state.layout.x(X_PARAM), state.offset_,
                            clock_width, theme_.dataHeight(),
                            Justification::centredRight);
             }
@@ -747,11 +763,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             state.offset_ += theme_.labelHeight();
         }
         
-        // draw seperator
-        g.setColour(theme_.colorSeperator);
         state.offset_ += Y_SEPARATOR;
-        g.drawRect(X_CHANNEL + X_SEPARATOR, state.offset_,
-                   getStandardWidth() - X_PARAM_DATA - X_CHANNEL, HEIGHT_SEPARATOR);
+        drawHeaderLine(g, state.layout, state.offset_);
         state.offset_ += HEIGHT_SEPARATOR + Y_CLOCK_PADDING;
     }
     
@@ -760,20 +773,20 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         state.offset_ += Y_SYSEX;
         
-        int sysex_width = getStandardWidth() - X_SYSEX - X_SYSEX_LENGTH;
+        int sysex_width = state.layout.rowWidthFrom(X_SYSEX, X_SYSEX_LENGTH);
         
-        // draw syxex header and length
+        // draw SysEx header and length
         g.setColour(theme_.colorData);
         g.setFont(theme_.fontLabel());
-        g.drawText(String("SYSEX"),
-                   X_SYSEX, state.offset_,
-                   getStandardWidth() - X_SYSEX, theme_.labelHeight(),
+        drawRowText(g, String("SYSEX"),
+                   state.layout.x(X_SYSEX), state.offset_,
+                   state.layout.rowWidthFrom(X_SYSEX), theme_.labelHeight(),
                    Justification::centredLeft);
         
         g.setColour(theme_.colorLabel);
         g.setFont(theme_.fontLabel());
-        g.drawText(output14Bit(sysex.length_),
-                   X_SYSEX, state.offset_,
+        drawRowText(g, output14Bit(sysex.length_),
+                   state.layout.x(X_SYSEX), state.offset_,
                    sysex_width, theme_.dataHeight(),
                    Justification::centredRight);
         
@@ -783,16 +796,19 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         g.setColour(theme_.colorData);
         g.setFont(theme_.fontLabel());
         
-        int data_x = 0;
+        int columns = 1;
+        while (columns < SYSEX_DATA_PER_ROW &&
+               state.layout.x(X_SYSEX_DATA + (columns + 1) * X_SYSEX_DATA_WIDTH) <= state.layout.availablePixels)
+            ++columns;
         
         for (int i = 0; i < Sysex::MAX_SYSEX_DATA && i < sysex.length_;) {
-            int i_row = i + SYSEX_DATA_PER_ROW;
+            int i_row = std::min(i + columns, int(Sysex::MAX_SYSEX_DATA));
             
-            data_x = X_SYSEX_DATA;
+            int data_x = X_SYSEX_DATA;
             for (; i < i_row && i < sysex.length_; ++i) {
-                g.drawText(output7Bit(sysex.data_[i]),
-                           data_x, state.offset_,
-                           X_SYSEX_DATA_WIDTH, theme_.dataHeight(),
+                drawRowText(g, output7Bit(sysex.data_[i]),
+                           state.layout.x(data_x), state.offset_,
+                           state.layout.span(data_x, data_x + X_SYSEX_DATA_WIDTH), theme_.dataHeight(),
                            Justification::centredRight);
                 data_x += X_SYSEX_DATA_WIDTH;
             }
@@ -800,11 +816,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             state.offset_ += theme_.labelHeight();
         }
         
-        // draw seperator
-        g.setColour(theme_.colorSeperator);
         state.offset_ += Y_SEPARATOR;
-        g.drawRect(X_CHANNEL + X_SEPARATOR, state.offset_,
-                   getStandardWidth() - X_PARAM_DATA - X_CHANNEL, HEIGHT_SEPARATOR);
+        drawHeaderLine(g, state.layout, state.offset_);
         state.offset_ += HEIGHT_SEPARATOR + Y_SYSEX_PADDING;
     }
     
@@ -814,17 +827,17 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         g.setColour(theme_.colorData);
         g.setFont(theme_.fontLabel());
         state.offset_ += Y_CHANNEL;
-        g.drawText(String("CH ") + output7Bit(channel.number_ + 1),
-                   X_CHANNEL, state.offset_,
-                   getStandardWidth() - X_CHANNEL, theme_.labelHeight(),
+        drawRowText(g, String("CH ") + output7Bit(channel.number_ + 1),
+                   state.layout.x(X_CHANNEL), state.offset_,
+                   state.layout.rowWidthFrom(X_CHANNEL), theme_.labelHeight(),
                    Justification::centredLeft);
         
         if (channel.mpeMember_ != MpeMember::mpeNone)
         {
             g.setColour(theme_.colorLabel);
-            g.drawText("MPE",
-                       X_CHANNEL_MPE, state.offset_,
-                       getStandardWidth() - X_CHANNEL_MPE, theme_.labelHeight(),
+            drawRowText(g, "MPE",
+                       state.layout.x(X_CHANNEL_MPE), state.offset_,
+                       state.layout.rowWidthFrom(X_CHANNEL_MPE), theme_.labelHeight(),
                        Justification::centredLeft);
             auto mpe_label = String("");
             
@@ -841,17 +854,15 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 mpe_label = "UZ";
             }
             g.setColour(theme_.colorLabel);
-            g.drawText(mpe_label,
-                       X_CHANNEL_MPE_TYPE, state.offset_,
-                       getStandardWidth() - X_CHANNEL_MPE, theme_.labelHeight(),
+            drawRowText(g, mpe_label,
+                       state.layout.x(X_CHANNEL_MPE_TYPE), state.offset_,
+                       state.layout.rowWidthFrom(X_CHANNEL_MPE_TYPE), theme_.labelHeight(),
                        Justification::centredLeft);
         }
         state.offset_ += theme_.labelHeight();
         
-        g.setColour(theme_.colorSeperator);
         state.offset_ += Y_SEPARATOR;
-        g.drawRect(X_CHANNEL + X_SEPARATOR, state.offset_,
-                   getStandardWidth() - X_PARAM_DATA - X_CHANNEL, HEIGHT_SEPARATOR);
+        drawHeaderLine(g, state.layout, state.offset_);
         state.offset_ += HEIGHT_SEPARATOR + Y_CHANNEL_PADDING;
     }
     
@@ -865,9 +876,9 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             
             g.setColour(theme_.colorLabel);
             g.setFont(theme_.fontLabel());
-            g.drawText(String("PRGM ") + output7Bit(program_change.current_.value_),
+            drawRowText(g, String("PRGM ") + output7Bit(program_change.current_.value_),
                        0, state.offset_ - Y_CHANNEL_PADDING - Y_SEPARATOR - HEIGHT_SEPARATOR - theme_.labelHeight(),
-                       getStandardWidth() - X_PRGM, theme_.labelHeight(),
+                       state.layout.rowWidthFrom(0, X_PRGM), theme_.labelHeight(),
                        Justification::centredRight);
         }
     }
@@ -892,20 +903,20 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 pb_color = theme_.colorNegative;
             }
             
-            int pb_width = getStandardWidth() - X_PB - X_PB_DATA;
+            int pb_width = state.layout.rowWidthFrom(X_PB, X_PB_DATA);
             
             // draw the pitch bend text
             g.setColour(pb_color);
             g.setFont(theme_.fontLabel());
-            g.drawText("PB",
-                       X_PB, y_offset,
+            drawRowText(g, "PB",
+                       state.layout.x(X_PB), y_offset,
                        pb_width, theme_.labelHeight(),
                        Justification::centredLeft);
             
             g.setColour(theme_.colorData);
             g.setFont(theme_.fontData());
-            g.drawText(output14Bit(pitch_bend.current_.value_),
-                       X_PB, y_offset,
+            drawRowText(g, output14Bit(pitch_bend.current_.value_),
+                       state.layout.x(X_PB), y_offset,
                        pb_width, theme_.dataHeight(),
                        Justification::centredRight);
             
@@ -914,7 +925,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             // draw pitchbend indicator
             paintVisualization(g, state, y_offset, pitch_bend, 0x2000, 0x3FFF,
                                true, theme_.colorPositive, theme_.colorNegative,
-                               X_PB, y_offset,
+                               state.layout.x(X_PB), y_offset,
                                pb_width, HEIGHT_INDICATOR + (Y_PB + theme_.labelHeight() + HEIGHT_INDICATOR) * std::max(2, settingsManager_->getSettings().getControlGraphHeight()));
             
         }
@@ -937,7 +948,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 {
                     y_offset += Y_PARAM;
                     
-                    int param_width = getStandardWidth() - X_PARAM - X_PARAM_DATA;
+                    int param_width = state.layout.rowWidthFrom(X_PARAM, X_PARAM_DATA);
                     
                     // draw the parameter text
                     g.setColour(theme_.colorController);
@@ -949,8 +960,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                         case PARAM_RPN: name = "RPN"; break;
                         case PARAM_NRPN: name = "NRPN"; break;
                     }
-                    g.drawText(name + String(" ") + output14Bit(number),
-                               X_PARAM, y_offset,
+                    drawRowText(g, name + String(" ") + output14Bit(number),
+                               state.layout.x(X_PARAM), y_offset,
                                param_width, theme_.labelHeight(),
                                Justification::centredLeft);
                     
@@ -1010,8 +1021,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                         }
                     }
                     
-                    g.drawText(param_text,
-                               X_PARAM, y_offset,
+                    drawRowText(g, param_text,
+                               state.layout.x(X_PARAM), y_offset,
                                param_width, theme_.dataHeight(),
                                Justification::centredRight);
                     
@@ -1020,7 +1031,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                     // draw value indicator
                     paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
                                        bidirectional, colourPositive, colourNegative,
-                                       X_PARAM, y_offset,
+                                       state.layout.x(X_PARAM), y_offset,
                                        param_width, HEIGHT_INDICATOR + (Y_PARAM + theme_.labelHeight() + HEIGHT_INDICATOR) * std::max(2, settingsManager_->getSettings().getControlGraphHeight()));
                 }
             }
@@ -1066,25 +1077,25 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                     auto note_color = !isExpired(state.time_, note_off.current_.time_) ? theme_.colorNegative : theme_.colorPositive;
                     g.setColour(note_color);
                     g.setFont(theme_.fontLabel());
-                    g.drawText(outputNote(i),
-                               X_NOTE, y_offset,
-                               X_NOTE_DATA - X_NOTE, theme_.labelHeight(),
+                    drawRowText(g, outputNote(i),
+                               state.layout.x(X_NOTE), y_offset,
+                               state.layout.span(X_NOTE, X_NOTE_DATA), theme_.labelHeight(),
                                Justification::centredLeft);
                     
                     if (!note_on_expired)
                     {
-                        int note_width = X_NOTE_DATA - X_ON_OFF;
+                        int note_width = state.layout.span(X_ON_OFF, X_NOTE_DATA);
                         g.setColour(theme_.colorLabel);
                         g.setFont(theme_.fontLabel());
-                        g.drawText("ON",
-                                   X_ON_OFF, y_offset,
+                        drawRowText(g, "ON",
+                                   state.layout.x(X_ON_OFF), y_offset,
                                    note_width, theme_.labelHeight(),
                                    Justification::centredLeft);
                         
                         g.setColour(theme_.colorData);
                         g.setFont(theme_.fontData());
-                        g.drawText(output7Bit(note_on.current_.value_),
-                                   X_ON_OFF, y_offset,
+                        drawRowText(g, output7Bit(note_on.current_.value_),
+                                   state.layout.x(X_ON_OFF), y_offset,
                                    note_width, theme_.dataHeight(),
                                    Justification::centredRight);
                         
@@ -1092,14 +1103,15 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                         
                         // draw velocity indicator
                         g.setColour(theme_.colorTrack);
-                        g.fillRect(X_ON_OFF, y_offset,
-                                   note_width, HEIGHT_INDICATOR);
+                        if (note_width > 0)
+                            g.fillRect(state.layout.x(X_ON_OFF), y_offset, note_width, HEIGHT_INDICATOR);
                         
                         auto velocity_color = theme_.colorPositive;
                         
                         g.setColour(velocity_color);
-                        g.fillRect(X_ON_OFF, y_offset,
-                                   (note_width * note_on.current_.value_) / 127, HEIGHT_INDICATOR);
+                        const int velocityWidth = (note_width * note_on.current_.value_) / 127;
+                        if (velocityWidth > 0)
+                            g.fillRect(state.layout.x(X_ON_OFF), y_offset, velocityWidth, HEIGHT_INDICATOR);
                         
                         y_offset += HEIGHT_INDICATOR;
                     }
@@ -1112,18 +1124,18 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                             y_offset += Y_PP;
                         }
                         
-                        int pp_width = X_PP_DATA - X_PP;
+                        int pp_width = state.layout.span(X_PP, X_PP_DATA);
                         g.setColour(theme_.colorLabel);
                         g.setFont(theme_.fontLabel());
-                        g.drawText("PP",
-                                   X_PP, y_offset,
+                        drawRowText(g, "PP",
+                                   state.layout.x(X_PP), y_offset,
                                    pp_width, theme_.labelHeight(),
                                    Justification::centredLeft);
                         
                         g.setColour(theme_.colorData);
                         g.setFont(theme_.fontData());
-                        g.drawText(output7Bit(note_on.polyPressure_.current_.value_),
-                                   X_PP, y_offset,
+                        drawRowText(g, output7Bit(note_on.polyPressure_.current_.value_),
+                                   state.layout.x(X_PP), y_offset,
                                    pp_width, theme_.dataHeight(),
                                    Justification::centredRight);
                         
@@ -1132,7 +1144,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                         // draw polypressure indicator
                         paintVisualization(g, state, y_offset, note_on.polyPressure_, 0x40, 0x7f,
                                            false, note_color, note_color,
-                                           X_PP, y_offset,
+                                           state.layout.x(X_PP), y_offset,
                                            pp_width, HEIGHT_INDICATOR + (Y_PP + theme_.labelHeight() + HEIGHT_INDICATOR) * settingsManager_->getSettings().getControlGraphHeight());
                         
                     }
@@ -1154,24 +1166,24 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                     {
                         g.setColour(note_color);
                         g.setFont(theme_.fontLabel());
-                        g.drawText(outputNote(i),
-                                   X_NOTE, y_offset,
-                                   X_NOTE_DATA - X_NOTE, theme_.labelHeight(),
+                        drawRowText(g, outputNote(i),
+                                   state.layout.x(X_NOTE), y_offset,
+                                   state.layout.span(X_NOTE, X_NOTE_DATA), theme_.labelHeight(),
                                    Justification::centredLeft);
                     }
                     
-                    int note_width = X_NOTE_DATA - X_ON_OFF;
+                    int note_width = state.layout.span(X_ON_OFF, X_NOTE_DATA);
                     g.setColour(theme_.colorLabel);
                     g.setFont(theme_.fontLabel());
-                    g.drawText("OFF",
-                               X_ON_OFF, y_offset,
+                    drawRowText(g, "OFF",
+                               state.layout.x(X_ON_OFF), y_offset,
                                note_width, theme_.labelHeight(),
                                Justification::centredLeft);
                     
                     g.setColour(theme_.colorData);
                     g.setFont(theme_.fontData());
-                    g.drawText(output7Bit(note_off.current_.value_),
-                               X_ON_OFF, y_offset,
+                    drawRowText(g, output7Bit(note_off.current_.value_),
+                               state.layout.x(X_ON_OFF), y_offset,
                                note_width, theme_.dataHeight(),
                                Justification::centredRight);
                     
@@ -1180,14 +1192,15 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                     // draw velocity indicator
                     
                     g.setColour(theme_.colorTrack);
-                    g.fillRect(X_ON_OFF, y_offset,
-                               note_width, HEIGHT_INDICATOR);
+                    if (note_width > 0)
+                        g.fillRect(state.layout.x(X_ON_OFF), y_offset, note_width, HEIGHT_INDICATOR);
                     
                     auto velocity_color = theme_.colorNegative;
                     
                     g.setColour(velocity_color);
-                    g.fillRect(X_ON_OFF, y_offset,
-                               (note_width * note_off.current_.value_) / 127, HEIGHT_INDICATOR);
+                    const int velocityWidth = (note_width * note_off.current_.value_) / 127;
+                    if (velocityWidth > 0)
+                        g.fillRect(state.layout.x(X_ON_OFF), y_offset, velocityWidth, HEIGHT_INDICATOR);
                     
                     y_offset += HEIGHT_INDICATOR;
                 }
@@ -1234,18 +1247,19 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         yOffset += Y_CC;
         
         // write label text
-        int cc_width = getStandardWidth() - X_CC - X_CC_DATA;
+        const int left = state.layout.controllerLeft();
+        int cc_width = state.layout.rowWidthFrom(left, X_CC_DATA);
         g.setColour(theme_.colorController);
         g.setFont(theme_.fontLabel());
-        g.drawText(label,
-                   X_CC, yOffset,
+        drawRowText(g, label,
+                   state.layout.x(left), yOffset,
                    cc_width, theme_.labelHeight(),
                    Justification::centredLeft);
         
         g.setColour(theme_.colorData);
         g.setFont(theme_.fontData());
-        g.drawText(output7Bit(message.current_.value_),
-                   X_CC, yOffset,
+        drawRowText(g, output7Bit(message.current_.value_),
+                   state.layout.x(left), yOffset,
                    cc_width, theme_.dataHeight(),
                    Justification::centredRight);
         
@@ -1254,7 +1268,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         // draw value indicator
         paintVisualization(g, state, yOffset, message, 0x40, 0x7f,
                            false, theme_.colorController, theme_.colorController,
-                           X_CC, yOffset,
+                           state.layout.x(left), yOffset,
                            cc_width, HEIGHT_INDICATOR + (Y_CC + theme_.labelHeight() + HEIGHT_INDICATOR) * settingsManager_->getSettings().getControlGraphHeight());
     }
     
@@ -1278,6 +1292,13 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             message.history_.push_back({Time(graph_expire), last.value_});
         }
         
+        if (graphWidth <= 0 || maxValue <= 0 || (bidirectional && (centerValue <= 0 || maxValue <= 1)))
+        {
+            yOffset += settingsManager_->getSettings().getVisualization() == Visualization::visualizationBar
+                         ? HEIGHT_INDICATOR : std::max(0, graphHeight);
+            return;
+        }
+
         // draw bar
         if (settingsManager_->getSettings().getVisualization() == Visualization::visualizationBar)
         {
@@ -1308,8 +1329,9 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 }
             }
             
-            g.fillRect(indicator_x, yOffset,
-                       indicator_width, HEIGHT_INDICATOR);
+            indicator_width = std::min(indicator_width, graphLeft + graphWidth - indicator_x);
+            if (indicator_width > 0)
+                g.fillRect(indicator_x, yOffset, indicator_width, HEIGHT_INDICATOR);
             
             yOffset += HEIGHT_INDICATOR;
         }
@@ -1317,6 +1339,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         else
         {
             g.setColour(theme_.colorTrack);
+            if (graphHeight <= 0)
+                return;
             g.fillRect(graphLeft, graphTop,
                        graphWidth, graphHeight);
             
@@ -1371,8 +1395,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 }
             }
             
-            g.fillRect(graph_entry_left, graph_entry_top,
-                       graph_entry_width, graph_entry_height);
+            if (graph_entry_height > 0)
+                g.fillRect(graph_entry_left, graph_entry_top, graph_entry_width, graph_entry_height);
             graphTotalWidth += graph_entry_width;
         }
     }
