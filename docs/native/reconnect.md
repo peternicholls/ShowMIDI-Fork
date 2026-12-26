@@ -30,9 +30,18 @@ build/strict/ShowMIDICoreMidiReconnect --physical-idle
 
 The first command creates and removes a virtual source five times, sending
 1,000 each of note on, note off, CC, pitch bend and channel pressure per
-cycle. It waits for delivery before removing the source, then closes the
-input. On macOS arm64 with JUCE 8.0.10, all five cycles delivered exactly
-1,000 of each message and produced no CoreMIDI error diagnostics.
+cycle. Each batch spans two timestamped CoreMIDI packets. A SysEx message
+is sent in three separate packet lists. The probe compares a byte digest
+against a simultaneously open JUCE input and checks that timestamps are
+positive and monotonic for both inputs. It closes the JUCE reference while
+the source is valid, removes the source, and closes the new input.
+
+On macOS arm64 with JUCE 8.0.10, all five cycles delivered exactly 1,000
+of each channel message and one SysEx, with matching digests, zero timestamp
+errors and no CoreMIDI error diagnostics. Both paths use JUCE's byte
+concatenator and its message construction. The adapter allocates its receiver
+and block at open time, and performs no additional allocation in its callback.
+Long SysEx can grow the concatenator buffer, as in JUCE.
 
 The idle option opens and closes each currently listed input five times.
 The Scarlett 18i20 USB opened and closed successfully with zero messages

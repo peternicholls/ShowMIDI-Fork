@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <CoreMIDI/CoreMIDI.h>
+#include <mach/mach_time.h>
 #include "StandaloneMidiInput.h"
 #include <atomic>
 #include <chrono>
@@ -11,10 +12,22 @@ namespace
 {
 struct Counter : juce::MidiInputCallback
 {
-    std::atomic<int> notesOn {0}, notesOff {0}, cc {0}, bend {0}, pressure {0};
+    std::atomic<int> notesOn {0}, notesOff {0}, cc {0}, bend {0}, pressure {0}, sysex {0}, timeErrors {0};
+    std::atomic<std::uint64_t> digest {1469598103934665603ULL};
+    double previousTime = 0; // one CoreMIDI callback thread per input
+
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& m) override
     {
-        if (m.isNoteOn()) ++notesOn;
+        const auto time = m.getTimeStamp();
+        if (time <= 0 || time < previousTime) ++timeErrors;
+        previousTime = time;
+        auto hash = digest.load();
+        hash = (hash ^ static_cast<std::uint64_t>(m.getRawDataSize())) * 1099511628211ULL;
+        for (int i = 0; i < m.getRawDataSize(); ++i)
+            hash = (hash ^ m.getRawData()[i]) * 1099511628211ULL;
+        digest.store(hash);
+        if (m.isSysEx()) ++sysex;
+        else if (m.isNoteOn()) ++notesOn;
         else if (m.isNoteOff()) ++notesOff;
         else if (m.isController()) ++cc;
         else if (m.isPitchWheel()) ++bend;
@@ -62,13 +75,18 @@ int main(int argc, char** argv)
             break;
         }
         Counter counter;
+        Counter baseline;
+        auto reference = juce::MidiInput::openDevice(juce::String(id), &baseline);
         auto input = showmidi::StandaloneMidiInput::open(juce::String(id), counter);
-        if (!input) { MIDIEndpointDispose(source); passed = false; break; }
+        if (!input || !reference) { MIDIEndpointDispose(source); passed = false; break; }
+        reference->start();
         std::this_thread::sleep_for(100ms);
         const UInt8 data[] = {0x90, 60, 100, 0xb0, 74, 110, 0xe0, 0, 64, 0xd0, 70, 0x80, 60, 0};
         MIDIPacketList packets {};
         auto* packet = MIDIPacketListInit(&packets);
-        if (!MIDIPacketListAdd(&packets, sizeof(packets), packet, 0, sizeof(data), data))
+        const auto hostTime = mach_absolute_time();
+        packet = MIDIPacketListAdd(&packets, sizeof(packets), packet, hostTime, 6, data);
+        if (!packet || !MIDIPacketListAdd(&packets, sizeof(packets), packet, hostTime + 1, sizeof(data) - 6, data + 6))
         {
             MIDIEndpointDispose(source); passed = false; break;
         }
@@ -77,8 +95,25 @@ int main(int argc, char** argv)
             if (MIDIReceived(source, &packets) != noErr) passed = false;
             std::this_thread::sleep_for(1ms);
         }
-        for (int wait = 0; wait < 100 && counter.notesOff.load() < 1000; ++wait)
+        // Send a SysEx message over three separate packet lists.
+        const UInt8 fragments[][4] = {{0xf0, 1, 2, 3}, {4, 5, 6, 7}, {8, 9, 10, 0xf7}};
+        for (const auto& fragment : fragments)
+        {
+            MIDIPacketList part {};
+            auto* p = MIDIPacketListInit(&part);
+            if (!MIDIPacketListAdd(&part, sizeof(part), p, 0, sizeof(fragment), fragment)
+                || MIDIReceived(source, &part) != noErr) passed = false;
+            std::this_thread::sleep_for(2ms);
+        }
+        for (int wait = 0; wait < 100 && (counter.sysex.load() < 1 || baseline.sysex.load() < 1); ++wait)
             std::this_thread::sleep_for(10ms);
+        reference->stop();
+        reference.reset(); // JUCE reference closes while its source is still valid.
+        if (counter.sysex != 1 || baseline.sysex != 1 || counter.timeErrors != 0
+            || baseline.timeErrors != 0 || counter.digest != baseline.digest) passed = false;
+        std::printf("comparison sysex=%d/%d timestamps_errors=%d/%d byte_digest_equal=%d\n",
+                    counter.sysex.load(), baseline.sysex.load(), counter.timeErrors.load(),
+                    baseline.timeErrors.load(), int(counter.digest == baseline.digest));
         // Deliberately remove the source before closing the input.
         if (MIDIEndpointDispose(source) != noErr) passed = false;
         input.reset();
