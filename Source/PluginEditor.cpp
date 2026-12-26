@@ -29,7 +29,7 @@
 
 namespace showmidi
 {
-struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public SettingsManager, public DeviceManager
+struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public SettingsManager, public DeviceManager, private ChangeListener
 {
     static constexpr int DEFAULT_EDITOR_HEIGHT = layout::DEFAULT_EDITOR_HEIGHT;
     
@@ -64,6 +64,7 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
         startTimer(RenderDevices, 1000 / 30);
         
         startTimer(GrabKeyboardFocus, 100);
+        audioProcessor_->addChangeListener(this);
 #if SHOW_TEST_DATA
         togglePaused();
 #endif
@@ -71,6 +72,8 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     
     ~Pimpl()
     {
+        commitThemePreview();
+        audioProcessor_->removeChangeListener(this);
         stopTimer(RenderDevices);
         stopTimer(GrabKeyboardFocus);
         // Unregister sidebar listeners while their lists still exist.
@@ -179,15 +182,20 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
         return audioProcessor_->getSettings();
     }
     
+    void changeListenerCallback(ChangeBroadcaster*) override
+    {
+        owner_->repaint();
+    }
+
     void applySettings() override
     {
+        audioProcessor_->notifySettingsChanged();
         owner_->repaint();
     }
     
     void storeSettings() override
     {
-        audioProcessor_->getSettings().storeTheme();
-        owner_->repaint();
+        applySettings();
     }
     
     MidiDevicesListeners& getMidiDevicesListeners() override

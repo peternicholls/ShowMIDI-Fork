@@ -24,7 +24,7 @@
 
 namespace showmidi
 {
-    class ShowMIDIPluginAudioProcessor  : public AudioProcessor
+    class ShowMIDIPluginAudioProcessor  : public AudioProcessor, public ChangeBroadcaster, private AsyncUpdater
     {
     public:
         ShowMIDIPluginAudioProcessor();
@@ -56,9 +56,20 @@ namespace showmidi
         
         PluginSettings& getSettings();
         
+        // Called on the message thread after settings or theme edits.
+        void notifySettingsChanged();
+
         MidiDisplayQueue& displayQueue() noexcept { return displayQueue_; }
 
     private:
+        void handleAsyncUpdate() override;
+        void cacheState();
+
+        // Hosts may restore or request state on a non-message thread. Keep
+        // serialized copies here and apply UI-owned settings on the message thread.
+        CriticalSection stateLock_;
+        MemoryBlock pendingState_, cachedState_;
+        std::uint64_t pendingGeneration_ = 0;
         MidiDisplayQueue displayQueue_;
         PluginSettings settings_;
         
