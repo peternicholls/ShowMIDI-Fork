@@ -2,6 +2,7 @@
 #include <CoreMIDI/CoreMIDI.h>
 #include <mach/mach_time.h>
 #include "StandaloneMidiInput.h"
+#include "MidiInputList.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -42,10 +43,21 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && std::string(argv[1]) == "--physical-idle")
     {
-        const auto devices = juce::MidiInput::getAvailableDevices();
-        bool ok = !devices.isEmpty();
+        juce::Array<juce::MidiDeviceInfo> devices;
+        if (!showmidi::readMidiInputs(devices)) return 1;
+        bool ok = true;
+        int tested = 0;
         for (const auto& device : devices)
         {
+            MIDIObjectRef source = 0;
+            MIDIObjectType type = kMIDIObjectType_Other;
+            MIDIEntityRef entity = 0;
+            const auto uid = device.identifier.getIntValue();
+            if (juce::String(uid) != device.identifier
+                || MIDIObjectFindByUniqueID(uid, &source, &type) != noErr
+                || type != kMIDIObjectType_Source
+                || MIDIEndpointGetEntity(source, &entity) != noErr || !entity) continue;
+            ++tested;
             std::printf("idle device %s id=%s\n", device.name.toRawUTF8(), device.identifier.toRawUTF8());
             Counter counter;
             for (int i = 0; i < 5; ++i)
@@ -60,6 +72,7 @@ int main(int argc, char** argv)
                         counter.notesOn.load(), counter.notesOff.load(), counter.cc.load(),
                         counter.bend.load(), counter.pressure.load());
         }
+        if (!tested) { std::puts("No entity-backed source available"); return 77; }
         return ok ? 0 : 1;
     }
     MIDIClientRef client = 0;
@@ -118,6 +131,19 @@ int main(int argc, char** argv)
         // Deliberately remove the source before closing the input.
         if (MIDIEndpointDispose(source) != noErr) passed = false;
         input.reset();
+        bool removed = false;
+        for (int poll = 0; poll < 50 && !removed; ++poll)
+        {
+            juce::Array<juce::MidiDeviceInfo> devices;
+            if (showmidi::readMidiInputs(devices))
+            {
+                removed = true;
+                for (const auto& device : devices)
+                    if (device.identifier == juce::String(id)) removed = false;
+            }
+            if (!removed) std::this_thread::sleep_for(10ms);
+        }
+        if (!removed) { std::puts("stale source"); passed = false; }
         std::printf("cycle %d on=%d off=%d cc=%d bend=%d pressure=%d\n", cycle + 1,
                     counter.notesOn.load(), counter.notesOff.load(), counter.cc.load(),
                     counter.bend.load(), counter.pressure.load());
