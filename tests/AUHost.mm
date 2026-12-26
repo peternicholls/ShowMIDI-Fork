@@ -58,7 +58,15 @@ static NSView* makeView(AudioUnit unit)
     return view;
 }
 
-int main()
+static NSData* capture(NSView* view)
+{
+    [view displayIfNeeded];
+    NSBitmapImageRep* bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
+    return [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
+int main(int argc, const char** argv)
 {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -73,7 +81,7 @@ int main()
         check(AudioUnitSetProperty(unit, kAudioUnitProperty_MIDIOutputCallback, kAudioUnitScope_Global,
                                   0, &callback, sizeof(callback)), "MIDI output callback");
         check(AudioUnitInitialize(unit), "initialize");
-        std::atomic<bool> started { false }, stop { false };
+        std::atomic<bool> started { false }, play { false }, stop { false };
         std::atomic<int> blocks { 0 };
         std::thread render([&] {
             AudioTimeStamp time = {};
@@ -86,6 +94,7 @@ int main()
             auto* buffers = reinterpret_cast<AudioBufferList*>(&storage);
             AudioUnitRenderActionFlags flags = 0;
             started = true;
+            while (!play) std::this_thread::yield();
             while (!stop && blocks < 20000) {
                 check(MusicDeviceMIDIEvent(unit, 0xb0, 74, 80, 0), "MIDI input");
                 check(AudioUnitRender(unit, &flags, &time, 0, 128, buffers), "render");
@@ -96,6 +105,7 @@ int main()
         });
         while (!started) std::this_thread::yield();
         int cycles = 0;
+        bool changed = false;
         for (; cycles < 100 && blocks < 20000; ++cycles) {
             @autoreleasepool {
                 NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 700)
@@ -104,6 +114,22 @@ int main()
                 NSView* view = makeView(unit);
                 [window setContentView:view];
                 [window orderFront:nil];
+                if (cycles == 0)
+                {
+                    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+                    NSData* before = capture(view);
+                    play = true;
+                    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
+                    NSData* after = capture(view);
+                    changed = before.length && after.length && ![before isEqualToData:after];
+                    if (argc == 2)
+                    {
+                        NSString* output = [NSString stringWithUTF8String:argv[1]];
+                        [before writeToFile:[output stringByAppendingPathComponent:@"idle.png"] atomically:YES];
+                        [after writeToFile:[output stringByAppendingPathComponent:@"cc74.png"] atomically:YES];
+                    }
+                    printf("AU snapshot changed=%d\n", changed);
+                }
                 auto until = [NSDate dateWithTimeIntervalSinceNow:0.01];
                 [[NSRunLoop currentRunLoop] runUntilDate:until];
                 [window setContentView:[[NSView alloc] initWithFrame:NSZeroRect]];
@@ -116,6 +142,6 @@ int main()
         check(AudioComponentInstanceDispose(unit), "dispose");
         printf("editor cycles=%d render blocks=%d output packets=%d mismatches=%d\n",
                cycles, blocks.load(), counts.messages.load(), counts.mismatches.load());
-        return cycles == 100 && blocks > 0 && counts.messages == blocks && counts.mismatches == 0 ? 0 : 1;
+        return changed && cycles == 100 && blocks > 0 && counts.messages == blocks && counts.mismatches == 0 ? 0 : 1;
     }
 }

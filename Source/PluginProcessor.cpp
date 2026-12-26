@@ -21,7 +21,15 @@
 
 namespace showmidi
 {
-    ShowMIDIPluginAudioProcessor::ShowMIDIPluginAudioProcessor() : AudioProcessor(BusesProperties())
+    ShowMIDIPluginAudioProcessor::ShowMIDIPluginAudioProcessor() : AudioProcessor(
+#if JUCE_MAC && JUCE_MAJOR_VERSION == 7
+        // The JUCE 7 AU wrapper creates a stereo timing bus for MIDI effects
+        // but derives supported channel counts from the processor.
+        PluginHostType::getPluginLoadedAs() == wrapperType_AudioUnit
+            ? BusesProperties().withOutput("Timing", AudioChannelSet::stereo(), true)
+            :
+#endif
+        BusesProperties())
     {
         cacheState();
     }
@@ -87,9 +95,14 @@ namespace showmidi
     {
     }
 
-    void ShowMIDIPluginAudioProcessor::processBlock(AudioBuffer<float>&, MidiBuffer& midiMessages)
+    void ShowMIDIPluginAudioProcessor::processBlock(AudioBuffer<float>& audio, MidiBuffer& midiMessages)
     {
         ScopedNoDenormals noDenormals;
+#if JUCE_MAC && JUCE_MAJOR_VERSION == 7
+        if (wrapperType == wrapperType_AudioUnit) audio.clear();
+#else
+        ignoreUnused(audio);
+#endif
         
         const auto session = displayQueue_.session();
         if (!session || midiMessages.isEmpty()) return;
