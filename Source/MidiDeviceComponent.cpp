@@ -26,6 +26,7 @@
 
 #include "MidiDeviceComponent.h"
 #include "ChannelState.h"
+#include "GraphHistory.h"
 #include "DpiScaling.h"
 #include "LayoutConstants.h"
 #include "DeviceLayout.h"
@@ -159,6 +160,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         cc74_history.push_back({Time(cc74_t -= 700), 90});
         cc74_history.push_back({Time(cc74_t -= 1000), 80});
         cc74_history.push_back({Time(cc74_t -= 3000), 30});
+        std::reverse(cc74_history.begin(), cc74_history.end());
         channel1.controlChanges_.controlChange_[7].current_.value_ = 64;
         channel1.controlChanges_.controlChange_[7].current_.time_ = Time(t.toMilliseconds() - 500);
         channel1.controlChanges_.controlChange_[39].current_.value_ = 32;
@@ -309,6 +311,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         }
         
         ChannelMessage* channel_message = nullptr;
+        std::unique_lock<std::mutex> graphUpdate(historyLock_, std::defer_lock);
         
         auto& channel = channels_.channel_[msg.getChannel() - 1];
         if (msg.isNoteOn())
@@ -339,6 +342,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             
             auto& note_on = notes.noteOn_[msg.getNoteNumber()];
             channel_message = &note_on.polyPressure_;
+            graphUpdate.lock();
             collectHistory(channel_message);
             channel_message->current_.value_ = msg.getAfterTouchValue();
         }
@@ -427,6 +431,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             }
             
             channel_message = &control_changes.controlChange_[number];
+            graphUpdate.lock();
             collectHistory(channel_message);
             channel_message->current_.value_ = value;
         }
@@ -438,12 +443,14 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         else if (msg.isChannelPressure())
         {
             channel_message = &channel.channelPressure_;
+            graphUpdate.lock();
             collectHistory(channel_message);
             channel_message->current_.value_ = msg.getChannelPressureValue();
         }
         else if (msg.isPitchWheel())
         {
             channel_message = &channel.pitchBend_;
+            graphUpdate.lock();
             collectHistory(channel_message);
             channel_message->current_.value_ = msg.getPitchWheelValue();
         }
@@ -521,16 +528,22 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         return false;
     }
     
-    /** Collects value history for smooth graphing. */
+    /** Caller owns historyLock_ for fixed rows or paramsLock_ for parameter rows. */
     void collectHistory(ChannelMessage* message)
     {
         if (message->current_.time_.toMilliseconds() > 0)
         {
-            const std::lock_guard<std::mutex> lock(historyLock_);
-            message->history_.insert(message->history_.begin(), message->current_);
+            recordGraphSample(message->history_, message->current_,
+                              [](const TimedValue& value) { return value.time_.toMilliseconds(); });
         }
     }
     
+    ChannelMessage graphSnapshot(const ChannelMessage& row)
+    {
+        const std::lock_guard<std::mutex> lock(historyLock_);
+        return row;
+    }
+
     void render()
     {
         const auto t = Time::getCurrentTime();
@@ -543,7 +556,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         }
     }
     
-    static constexpr int RENDER_TIME_UNIT_MS = 50;
+    static constexpr int RENDER_TIME_UNIT_MS = graphUnitMs;
     
     static constexpr int TIMESTAMP_QUEUE_SIZE = 48;
     static constexpr double BPM_MIN = 20.0;
@@ -888,7 +901,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         int y_offset = state.offset_;
         
-        auto& pitch_bend = channel.pitchBend_;
+        auto pitch_bend = graphSnapshot(channel.pitchBend_);
         if (!isExpired(state.time_, pitch_bend.current_.time_))
         {
             y_offset += Y_PB;
@@ -938,11 +951,20 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         int y_offset = state.offset_;
         
-        if (!isExpired(state.time_, parameters.time_))
+        // Resume by key, never by a live iterator. The MIDI parameter number
+        // is at most 14 bits and each step copies only one bounded history.
+        int number = -1;
+        while (true)
         {
-            const std::lock_guard<std::mutex> lock(paramsLock_);
-            
-            for (auto& [number, param] : parameters.param_)
+            Parameter param;
+            {
+                const std::lock_guard<std::mutex> lock(paramsLock_);
+                const auto next = parameters.param_.upper_bound(number);
+                if (next == parameters.param_.end())
+                    break;
+                number = next->first;
+                param = next->second;
+            }
             {
                 if (!isExpired(state.time_, param.current_.time_))
                 {
@@ -1055,7 +1077,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                 
                 auto note_on_expired = isExpired(state.time_, note_on.current_.time_);
                 auto note_off_expired = isExpired(state.time_, note_off.current_.time_);
-                auto polypressure_expired = isExpired(state.time_, note_on.polyPressure_.current_.time_);
+                auto pressure = graphSnapshot(note_on.polyPressure_);
+                auto polypressure_expired = isExpired(state.time_, pressure.current_.time_);
                 if (!note_on_expired || !polypressure_expired)
                 {
                     if (!note_on_expired && note_off_expired)
@@ -1134,7 +1157,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                         
                         g.setColour(theme_.colorData);
                         g.setFont(theme_.fontData());
-                        drawRowText(g, output7Bit(note_on.polyPressure_.current_.value_),
+                        drawRowText(g, output7Bit(pressure.current_.value_),
                                    state.layout.x(X_PP), y_offset,
                                    pp_width, theme_.dataHeight(),
                                    Justification::centredRight);
@@ -1142,7 +1165,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                         y_offset += theme_.labelHeight();
                         
                         // draw polypressure indicator
-                        paintVisualization(g, state, y_offset, note_on.polyPressure_, 0x40, 0x7f,
+                        paintVisualization(g, state, y_offset, pressure, 0x40, 0x7f,
                                            false, note_color, note_color,
                                            state.layout.x(X_PP), y_offset,
                                            pp_width, HEIGHT_INDICATOR + (Y_PP + theme_.labelHeight() + HEIGHT_INDICATOR) * settingsManager_->getSettings().getControlGraphHeight());
@@ -1215,9 +1238,10 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     {
         int y_offset = -1;
         
-        if (!isExpired(state.time_, channel.channelPressure_.current_.time_))
+        auto pressure = graphSnapshot(channel.channelPressure_);
+        if (!isExpired(state.time_, pressure.current_.time_))
         {
-            paintControlChangeEntry(g, state, y_offset, String("CP"), channel.channelPressure_);
+            paintControlChangeEntry(g, state, y_offset, String("CP"), pressure);
         }
         
         auto& control_changes = channel.controlChanges_;
@@ -1225,10 +1249,10 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
         {
             for (int i = 0; i < 128; ++i)
             {
-                auto& cc = control_changes.controlChange_[i];
+                auto cc = graphSnapshot(control_changes.controlChange_[i]);
                 if (!isExpired(state.time_, cc.current_.time_))
                 {
-                    paintControlChangeEntry(g, state, y_offset, String("CC ") + output7Bit(cc.number_), cc);
+                    paintControlChangeEntry(g, state, y_offset, String("CC ") + output7Bit(i), cc);
                 }
             }
         }
@@ -1276,22 +1300,8 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
     void paintVisualization(Graphics& g, ChannelPaintState& state, int& yOffset, ChannelMessage& message, int centerValue, int maxValue,
                             bool bidirectional, Colour colourPositive, Colour colourNegative, int graphLeft, int graphTop, int graphWidth, int graphHeight)
     {
-        // purge expired history entries
-        const std::lock_guard<std::mutex> lock(historyLock_);
+        // Message is a row snapshot. Clip in the renderer, without mutating live history.
         const int64 graph_t = ((state.time_.toMilliseconds() + RENDER_TIME_UNIT_MS) / RENDER_TIME_UNIT_MS) * RENDER_TIME_UNIT_MS;
-        const int64 graph_expire = graph_t - graphWidth * RENDER_TIME_UNIT_MS - RENDER_TIME_UNIT_MS;
-        TimedValue last;
-        while (!message.history_.empty() && message.history_.back().time_.toMilliseconds() < graph_expire)
-        {
-            last = message.history_.back();
-            message.history_.pop_back();
-        }
-        if ((!message.history_.empty() && last.time_.toMilliseconds() != 0 && message.history_.back().time_.toMilliseconds() - graph_expire >= RENDER_TIME_UNIT_MS) ||
-            (message.history_.empty() && last.time_.toMilliseconds() != 0 && message.current_.time_.toMilliseconds() - graph_expire >= RENDER_TIME_UNIT_MS))
-        {
-            message.history_.push_back({Time(graph_expire), last.value_});
-        }
-        
         if (graphWidth <= 0 || maxValue <= 0 || (bidirectional && (centerValue <= 0 || maxValue <= 1)))
         {
             yOffset += settingsManager_->getSettings().getVisualization() == Visualization::visualizationBar
@@ -1348,9 +1358,9 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
             
             paintGraphEntry(g, message.current_, graph_t, graph_total_width, centerValue, maxValue,
                             bidirectional, colourPositive, colourNegative, graphLeft, graphTop, graphWidth, graphHeight);
-            for (auto& tv : message.history_)
+            for (auto it = message.history_.rbegin(); it != message.history_.rend() && graph_total_width < graphWidth; ++it)
             {
-                paintGraphEntry(g, tv, graph_t, graph_total_width, centerValue, maxValue,
+                paintGraphEntry(g, *it, graph_t, graph_total_width, centerValue, maxValue,
                                 bidirectional, colourPositive, colourNegative, graphLeft, graphTop, graphWidth, graphHeight);
             }
             
@@ -1362,7 +1372,7 @@ struct MidiDeviceComponent::Pimpl : public MidiInputCallback
                          bool bidirectional, Colour colourPositive, Colour colourNegative, int graphLeft, int graphTop, int graphWidth, int graphHeight)
     {
         auto graph_right = graphLeft + graphWidth;
-        auto graph_entry_width = std::min(graphWidth - graphTotalWidth, int(graph_t - tv.time_.toMilliseconds()) / RENDER_TIME_UNIT_MS- graphTotalWidth);
+        auto graph_entry_width = std::min(graphWidth - graphTotalWidth, int(std::min<int64>(graphWidth, std::max<int64>(0, (graph_t - tv.time_.toMilliseconds()) / RENDER_TIME_UNIT_MS))) - graphTotalWidth);
         if (graph_entry_width > 0)
         {
             auto graph_entry_left = graph_right - graph_entry_width - graphTotalWidth;
