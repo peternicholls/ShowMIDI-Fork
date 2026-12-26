@@ -24,8 +24,13 @@
  * Displays live MIDI channel activity, controls, and system messages in a single DPI-aware view.
  */
 
+#if defined(__APPLE__)
+#include <CoreMIDI/CoreMIDI.h>
+#endif
 #include "MidiDeviceComponent.h"
 #include "DeviceState.h"
+#include "StandaloneMidiInput.h"
+#include "StandaloneMidiInput.inc"
 #include "DpiScaling.h"
 #include "LayoutConstants.h"
 #include "DeviceLayout.h"
@@ -1002,7 +1007,7 @@ struct MidiDeviceComponent::Pimpl
     std::unique_ptr<DeviceInput> input_;
     MidiDisplayQueue* queue_ = nullptr;
     MidiDisplayQueue::Token session_ = 0;
-    std::unique_ptr<MidiInput> midiIn_;
+    std::unique_ptr<StandaloneMidiInput> midiIn_;
 
     Pimpl(MidiDeviceComponent* owner, SettingsManager* manager, const String& name, MidiDisplayQueue* queue) :
     owner_(owner),
@@ -1023,12 +1028,7 @@ struct MidiDeviceComponent::Pimpl
     queue_(&input_->queue),
     session_(queue_->attach())
     {
-        auto midi_input = MidiInput::openDevice(info.identifier, input_.get());
-        if (midi_input != nullptr)
-        {
-            midi_input->start();
-            midiIn_.swap(midi_input);
-        }
+        midiIn_ = StandaloneMidiInput::open(info.identifier, *input_);
 #if SHOW_TEST_DATA
         model.showTestData(deviceInfo_);
 #endif
@@ -1037,12 +1037,16 @@ struct MidiDeviceComponent::Pimpl
     ~Pimpl()
     {
         if (queue_) queue_->detach(session_);
-        if (midiIn_) midiIn_->stop();
         midiIn_.reset();
     }
 
     void drain()
     {
+        if (midiIn_ && midiIn_->consumeInputLoss() && queue_)
+        {
+            session_ = queue_->attach();
+            model.resetChannelData();
+        }
         if (queue_ && !queue_->drain(session_, [this](const DisplayEvent& e) { model.apply(e); }))
             model.resetChannelData();
     }
