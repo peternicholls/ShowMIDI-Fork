@@ -23,10 +23,6 @@ struct DeviceState
     Time pausedTime_;
     ActiveChannels pausedChannels_;
 
-    static constexpr int TIMESTAMP_QUEUE_SIZE = 48;
-    static constexpr double BPM_MIN = 20.0;
-    static constexpr double BPM_MAX = 360.0;
-
     void showTestData(MidiDeviceInfo& deviceInfo_)
     {
         const auto t = Time::getCurrentTime();
@@ -36,10 +32,11 @@ struct DeviceState
         auto& sysex = channels_.sysex_;
         sysex.time_ = t;
         sysex.length_ = 0xC;
-        uint8_t data[Sysex::MAX_SYSEX_DATA] = {
+        constexpr uint8_t data[] = {
             0x1, 0x2, 0xA, 0x7F, 0x0, 0xFE, 0x0, 0xAA, 0x1, 0x7E,
             0x1, 0x2, 0xA, 0x7F, 0x0, 0xFE, 0x0, 0xAA, 0x1, 0x7E};
-        memcpy(sysex.data_, data, Sysex::MAX_SYSEX_DATA);
+        std::memset(sysex.data_, 0, sizeof sysex.data_);
+        std::memcpy(sysex.data_, data, std::min(sizeof data, sizeof sysex.data_));
 
         auto& clock = channels_.clock_;
         clock.bpm_ = 111.1;
@@ -141,9 +138,9 @@ struct DeviceState
         {
             auto ts_secs = msg.getTimeStamp();
 
-            // keep a queue of MIDI clock timestamps, never exceeding TIMESTAMP_QUEUE_SIZE
+            // keep a queue of MIDI clock timestamps, never exceeding config::clockWindow
             midiTimeStamps_.push_front(ts_secs);
-            while (midiTimeStamps_.size() > TIMESTAMP_QUEUE_SIZE)
+            while (midiTimeStamps_.size() > config::clockWindow)
             {
                 midiTimeStamps_.pop_back();
             }
@@ -157,18 +154,17 @@ struct DeviceState
             }
             avg_ts /= midiTimeStamps_.size();
 
-            // only keep timestamps that are within 1% deviation of the average
+            // only keep timestamps that are within the configured tolerance of the average
             std::vector<double> keep;
             for (size_t i = 0; i < midiTimeStamps_.size(); i++)
             {
-                if (fabs(avg_ts - midiTimeStamps_[i]) < avg_ts * 0.01)
+                if (fabs(avg_ts - midiTimeStamps_[i]) < avg_ts * config::clockTolerance)
                 {
                     keep.push_back(midiTimeStamps_[i]);
                 }
             }
 
-            // if we have at least four valid timestamps, calculate the bpm
-            if (keep.size() > 4)
+            if (keep.size() >= config::minClockSamples)
             {
                 auto sum = 0.0;
                 auto size = (int) keep.size() - 1;
@@ -179,16 +175,17 @@ struct DeviceState
                 sum /= size;
 
                 if (!(sum > 0.0)) return;
-                auto bpm = std::round(600.0 / sum / 24.0) / 10.0;
-                bpm = std::min(std::max(bpm, BPM_MIN), BPM_MAX);
+                constexpr double clocksPerQuarterNote = 24.0; // MIDI clock protocol
+                auto bpm = std::round(60.0 * config::bpmScale / sum / clocksPerQuarterNote) / config::bpmScale;
+                bpm = std::min(std::max(bpm, config::minBpm), config::maxBpm);
 
-                if (keep.size() > TIMESTAMP_QUEUE_SIZE / 2)
+                if (keep.size() >= config::clockReadySamples)
                 {
                     auto& clock = channels_.clock_;
-                    if ((t - clock.timeBpm_).inSeconds() > 0.5)
+                    if ((t - clock.timeBpm_).inSeconds() > config::bpmUpdateSeconds)
                     {
                         clock.timeBpm_ = t;
-                        if (fabs(clock.bpm_ - bpm) >= 0.1)
+                        if (fabs(clock.bpm_ - bpm) >= 1.0 / config::bpmScale)
                         {
                             clock.bpm_ = bpm;
                             dirty_ = true;
@@ -497,7 +494,7 @@ struct DeviceState
         auto expired = [timeout](Time t, const Time& stamp)
         {
             return stamp.toMilliseconds() == 0 ||
-                   (timeout != 0 && (t - stamp).inSeconds() > timeout);
+                   (timeout != config::timeoutNever && (t - stamp).inSeconds() > timeout);
         };
         for (auto& channel : channels_.channel_)
         {

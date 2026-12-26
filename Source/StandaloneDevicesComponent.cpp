@@ -28,9 +28,6 @@ namespace showmidi
 {
 struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevicesListener, private AsyncUpdater
 {
-    static constexpr int MIN_MIDI_DEVICES_AUTO_SHOWN = 1;
-    static constexpr int MAX_MIDI_DEVICES_AUTO_SHOWN = 6;
-    
     enum Timers
     {
         RenderDevices = 1,
@@ -43,10 +40,9 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
         
         refreshMidiDevices();
         
-        // 30Hz
-        startTimer(RenderDevices, 1000 / 30);
+        startTimer(RenderDevices, config::renderIntervalMs);
         
-        startTimer(GrabKeyboardFocus, 100);
+        startTimer(GrabKeyboardFocus, config::focusRetryMs);
 #if SHOW_TEST_DATA
         togglePaused();
 #endif
@@ -87,7 +83,8 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
                 
                 g.drawMultiLineText("No MIDI devices are visible.\n\n"
                                     "Either no devices are connected, or all connected devices are hidden in the settings.",
-                                    showmidi::layout::MIDI_DEVICE_SPACING + sm::scaled(23), sm::scaled(24), getStandardWidth() - sm::scaled(46));
+                                    showmidi::layout::MIDI_DEVICE_SPACING + sm::scaled(layout::EMPTY_MARGIN),
+                                    sm::scaled(layout::EMPTY_TOP), getStandardWidth() - sm::scaled(2 * layout::EMPTY_MARGIN));
             }
         }
     }
@@ -119,7 +116,7 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
     
     void setPaused(bool paused)
     {
-        SMApp.setWindowTitle(String("ShowMIDI") + (paused ? " (paused)" : ""));
+        SMApp.setWindowTitle(String(ProjectInfo::projectName) + (paused ? " (paused)" : ""));
         paused_ = paused;
         
         ScopedLock g(midiDevicesLock_);
@@ -263,8 +260,8 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
     {
         // resize the window in order to display the MIDI devices
         auto devices_width = (getStandardWidth() +
-                              showmidi::layout::MIDI_DEVICE_SPACING) * std::max(MIN_MIDI_DEVICES_AUTO_SHOWN,
-                                                                     std::min(MAX_MIDI_DEVICES_AUTO_SHOWN,
+                              showmidi::layout::MIDI_DEVICE_SPACING) * std::max(config::minVisibleDevices,
+                                                                     std::min(config::maxVisibleDevices,
                                                                               midiDevices_.size())) + showmidi::layout::MIDI_DEVICE_SPACING;
         SMApp.setWindowWidthForMainLayout(devices_width + showmidi::layout::SCROLLBAR_THICKNESS);
     }

@@ -16,6 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #pragma once
+#include "Settings.h"
 
 namespace showmidi
 {
@@ -282,7 +283,7 @@ namespace showmidi
     
     struct Sysex
     {
-        static constexpr int MAX_SYSEX_DATA = 20;
+        static constexpr int MAX_SYSEX_DATA = config::sysexPreviewBytes;
         
         Sysex()
         {
@@ -300,7 +301,7 @@ namespace showmidi
         }
         
         Time time_;
-        uint8 data_[MAX_SYSEX_DATA] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        uint8 data_[MAX_SYSEX_DATA] {};
         int length_ { 0 };
         
         void deepCopy(const Sysex& other)

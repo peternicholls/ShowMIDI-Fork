@@ -97,7 +97,6 @@ struct DevicePainter
     static constexpr int Y_CC = showmidi::layout::Y_CC;
     static constexpr int X_CC_DATA = showmidi::layout::X_CC_DATA;
     
-    static constexpr int SYSEX_DATA_PER_ROW = 5;
     
     struct ChannelPaintState
     {
@@ -326,7 +325,7 @@ struct DevicePainter
         g.setFont(state.labelFont);
         
         int columns = 1;
-        while (columns < SYSEX_DATA_PER_ROW &&
+        while (columns < config::sysexBytesPerRow &&
                state.layout.x(X_SYSEX_DATA + (columns + 1) * X_SYSEX_DATA_WIDTH) <= state.layout.availablePixels)
             ++columns;
         
@@ -455,7 +454,7 @@ struct DevicePainter
             paintVisualization(g, state, y_offset, pitch_bend, 0x2000, 0x3FFF,
                                true, theme_.colorPositive, theme_.colorNegative,
                                state.layout.x(X_PB), y_offset,
-                               pb_width, graphHeightForRow(state, Y_PB, 2));
+                               pb_width, graphHeightForRow(state, Y_PB, config::graphMedium));
             
         }
         
@@ -477,8 +476,8 @@ struct DevicePainter
                 const int left = state.layout.stackControllers() ? X_CHANNEL : X_PARAM;
                 const int x = state.layout.x(left);
                 const int param_width = state.layout.rowWidthFrom(left, X_PARAM_DATA);
-                const int labelWidth = param_width * 2 / 5;
-                const int valueStart = labelWidth + state.layout.x(2);
+                const int labelWidth = param_width * layout::PARAM_LABEL_PERCENT / 100;
+                const int valueStart = labelWidth + state.layout.x(layout::PARAM_VALUE_GAP);
                 const int valueWidth = param_width - valueStart;
 
                 // draw the parameter text
@@ -519,7 +518,7 @@ struct DevicePainter
                     }
                     else if (number == 1)
                     {
-                        param_text = String("FTUN ") + String(((param.current_.value_ - 8192) * 100.0) / 8192.0, 2);
+                        param_text = String("FTUN ") + String(((param.current_.value_ - 8192) * 100.0) / 8192.0, config::fineTuneDecimals);
                         bidirectional = true;
                         colourPositive = theme_.colorPositive;
                         colourNegative = theme_.colorNegative;
@@ -562,7 +561,7 @@ struct DevicePainter
                 paintVisualization(g, state, y_offset, param, 0x2000, 0x3FFF,
                                    bidirectional, colourPositive, colourNegative,
                                    x, y_offset,
-                                   param_width, graphHeightForRow(state, Y_PARAM, 2));
+                                   param_width, graphHeightForRow(state, Y_PARAM, config::graphMedium));
             }
         }
         
@@ -795,10 +794,10 @@ struct DevicePainter
                            cc_width, graphHeightForRow(state, Y_CC));
     }
     
-    int graphHeightForRow(const ChannelPaintState& state, int spacing, int minimum = 1) const
+    int graphHeightForRow(const ChannelPaintState& state, int spacing, int minimum = config::graphCompact) const
     {
         // A restored settings file can contain values outside the three UI choices.
-        const auto rows = std::clamp(settingsManager_->getSettings().getControlGraphHeight(), minimum, 3);
+        const auto rows = std::clamp(settingsManager_->getSettings().getControlGraphHeight(), minimum, config::graphLarge);
         return HEIGHT_INDICATOR + (spacing + state.labelHeight + HEIGHT_INDICATOR) * rows;
     }
 
@@ -932,7 +931,7 @@ struct DevicePainter
             return true;
         }
         auto delay = settingsManager_->getSettings().getTimeoutDelay();
-        if (delay == 0)
+        if (delay == config::timeoutNever)
         {
             return false;
         }
@@ -982,13 +981,13 @@ struct DevicePainter
         else
         {
             auto octave = settingsManager_->getSettings().getOctaveMiddleC();
-            return MidiMessage::getMidiNoteName(noteNumber, true, true, octave);
+            return MidiMessage::getMidiNoteName(noteNumber, config::useSharps, config::showOctave, octave);
         }
     }
     
     String outputBpm(double bpm)
     {
-        return String(bpm, 1);
+        return String(bpm, config::bpmDecimals);
     }
     
 };
@@ -1094,7 +1093,7 @@ struct MidiDeviceComponent::Pimpl
     {
         for (auto file : files)
         {
-            if (file.endsWithIgnoreCase(".svg"))
+            if (file.endsWithIgnoreCase(config::themeExtension))
             {
                 return true;
             }

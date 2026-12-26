@@ -199,12 +199,12 @@ namespace showmidi
         {
             colorLabel = randomColor();
         }
-        while (std::abs(YIQ(colorSidebar).y - YIQ(colorLabel).y) < 0.3);
+        while (std::abs(YIQ(colorSidebar).y - YIQ(colorLabel).y) < palette::minContrast);
         do
         {
             colorData = randomColor();
         }
-        while (std::abs(YIQ(colorBackground).y - YIQ(colorData).y) < 0.3);
+        while (std::abs(YIQ(colorBackground).y - YIQ(colorData).y) < palette::minContrast);
         colorPositive = randomColor();
         colorNegative = randomColor();
         colorController = randomColor();

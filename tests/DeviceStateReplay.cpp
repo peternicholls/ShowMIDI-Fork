@@ -22,10 +22,11 @@ int main()
             queue.push(token, data, status == 0xd0 ? 2 : 3, 0, 1000 + channel);
         }
     }
-    std::uint8_t sysex[64] {0xf0};
-    sysex[20] = 57;
-    sysex[63] = 0xf7;
-    queue.push(token, sysex, 64, 0, 1020);
+    constexpr int messageSize = DisplayEvent::preview + 44;
+    std::uint8_t sysex[messageSize] {0xf0};
+    sysex[DisplayEvent::preview] = 57;
+    sysex[messageSize - 1] = 0xf7;
+    queue.push(token, sysex, messageSize, 0, 1020);
     const std::uint8_t start[] {0xfa};
     queue.push(token, start, 1, 0, 1021);
     flush();
@@ -37,8 +38,8 @@ int main()
         assert(ch.pitchBend_.current_.value_ == (88 << 7) + 60);
         assert(ch.channelPressure_.current_.value_ == 60);
     }
-    assert(state->channels_.sysex_.length_ == 62);
-    assert(state->channels_.sysex_.data_[19] == 57);
+    assert(state->channels_.sysex_.length_ == messageSize - 2);
+    assert(state->channels_.sysex_.data_[DisplayEvent::preview - 1] == 57);
     assert(state->channels_.clock_.timeStart_.toMilliseconds() == 1021);
     state->setPaused(true);
     const std::uint8_t off[] {0x80, 60, 40};

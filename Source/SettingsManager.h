@@ -21,6 +21,7 @@
 
 #include "MidiDevicesListener.h"
 #include "Settings.h"
+#include "Theme.h"
 
 namespace showmidi
 {
@@ -57,7 +58,7 @@ namespace showmidi
             bool imported = false;
             for (const auto& path : files)
             {
-                if (!path.endsWithIgnoreCase(".svg")) continue;
+                if (!path.endsWithIgnoreCase(config::themeExtension)) continue;
                 if (!candidate.parseXml(File(path).loadFileAsString())) return;
                 imported = true;
             }

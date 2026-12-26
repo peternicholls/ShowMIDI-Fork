@@ -20,14 +20,15 @@ int main()
     assert(q.session() == token);
     assert(q.drain(token, [](auto&) { assert(false); }));
 
-    std::uint8_t sysex[4096] { 0xf0 };
-    sysex[20] = 51;
-    sysex[4095] = 0xf7;
-    assert(q.push(token, sysex, 4096, 12.5, 700));
-    sysex[20] = 0;
+    constexpr int messageSize = DisplayEvent::preview + 4096;
+    std::uint8_t sysex[messageSize] { 0xf0 };
+    sysex[DisplayEvent::preview] = 51;
+    sysex[messageSize - 1] = 0xf7;
+    assert(q.push(token, sysex, messageSize, 12.5, 700));
+    sysex[DisplayEvent::preview] = 0;
     int seen = 0;
     assert(q.drain(token, [&](const DisplayEvent& e) {
-        assert(e.size == 4096 && e.bytes[20] == 51 && e.timestamp == 12.5 && e.arrivalMs == 700);
+        assert(e.size == messageSize && e.bytes[DisplayEvent::preview] == 51 && e.timestamp == 12.5 && e.arrivalMs == 700);
         ++seen;
     }));
     assert(seen == 1);
@@ -42,7 +43,7 @@ int main()
     std::thread producer([&] {
         for (int i = 0; i < total; ++i)
         {
-            while (i - consumed.load() >= 2048) std::this_thread::yield();
+            while (i - consumed.load() >= static_cast<int>((q.capacity + 1) / 2)) std::this_thread::yield();
             note[0] = static_cast<std::uint8_t>(0x90 + i % 16);
             assert(q.push(token, note, 3, i, i));
         }

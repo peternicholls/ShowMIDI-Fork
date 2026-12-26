@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-
+#include "Settings.h"
 
 #if JUCE_MAC
 #include <juce_audio_basics/midi/juce_MidiDataConcatenator.h>
@@ -22,7 +22,7 @@ struct StandaloneMidiInput::Impl
         std::atomic_flag processing = ATOMIC_FLAG_INIT;
         std::atomic<unsigned> concurrentPackets { 0 };
         std::atomic<bool> resetParser { false };
-        juce::MidiDataConcatenator parser { 2048 };
+        juce::MidiDataConcatenator parser { config::parserInitialBytes };
 
         void handle(const MIDIPacketList* packets)
         {

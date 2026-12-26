@@ -43,6 +43,13 @@ class TestWindow final : public DocumentWindow
 {
 public:
     TestWindow() : DocumentWindow("ShowMIDI display regression", Colours::black, 0) {}
+    void paintOverChildren(Graphics& g) override
+    {
+        DocumentWindow::paintOverChildren(g);
+        backingScale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    }
+
+    float backingScale = 0;
     void closeButtonPressed() override { MessageManager::getInstance()->stopDispatchLoop(); }
 };
 
@@ -86,6 +93,7 @@ private:
     {
         auto area = screens_[index];
         window_.setCentrePosition(area.getCentre());
+        window_.repaint();
     }
 
     void save(const Image& image, const String& name)
@@ -105,7 +113,13 @@ private:
         require(screens_[expectedScreen].contains(window_.getBounds().getCentre()), "window move");
         std::cout << "window " << index << " display=" << display->totalArea.toString()
                   << " scale=" << display->scale << " componentScale=" << sm::dpiScale(*device_)
+                  << " backingScale=" << window_.backingScale
                   << " device=" << device_->getBounds().toString() << std::endl;
+        require(sm::dpiScale(*device_) == 1.0f && device_->getWidth() == layout::STANDARD_WIDTH,
+                "desktop layout must stay in logical coordinates");
+       #if JUCE_MAC
+        require(std::abs(window_.backingScale - display->scale) < 0.01, "wrong window backing scale");
+       #endif
         device_->resetChannelData();
         device_->handleIncomingMidiMessage(MidiMessage::midiStart());
         for (int i = 0; i < 12; ++i)
@@ -119,7 +133,8 @@ private:
         settings.setVisualization(Visualization::visualizationBar);
         const float captureScale = display->scale;
         auto bar = device_->createComponentSnapshot(device_->getLocalBounds(), true, captureScale);
-        require(bar.isValid(), "bar snapshot");
+        require(bar.isValid() && bar.getWidth() == roundToInt(device_->getWidth() * captureScale),
+                "snapshot must apply the display scale exactly once");
         uint64_t previousGraph = 0;
         for (int height : {1, 2, 3})
         {

@@ -45,13 +45,13 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     {
         owner_->setLookAndFeel(&lookAndFeel_);
         
-        midiDevice_ = std::make_unique<MidiDeviceComponent>(this, "ShowMIDI", &p->displayQueue());
+        midiDevice_ = std::make_unique<MidiDeviceComponent>(this, ProjectInfo::projectName, &p->displayQueue());
         layout_ = std::make_unique<MainLayoutComponent>(this, this, MainLayoutType::layoutPlugin, midiDevice_.get());
         
-        owner_->setResizable(true, true);
+        owner_->setResizable(config::resizable, config::resizeCorner);
         owner_->getConstrainer()->setMinimumWidth(layout_->getSidebarWidth() + midiDevice_->getStandardWidth() + sm::scaled(showmidi::layout::SCROLLBAR_THICKNESS, *owner_));
         owner_->getConstrainer()->setMaximumWidth(owner_->getConstrainer()->getMaximumWidth());
-        owner_->getConstrainer()->setMinimumHeight(sm::scaled(120, *owner_));
+        owner_->getConstrainer()->setMinimumHeight(sm::scaled(layout::MIN_EDITOR_HEIGHT, *owner_));
         
         midiDevice_->setBounds(0, 0, midiDevice_->getStandardWidth(), sm::scaled(DEFAULT_EDITOR_HEIGHT, *owner_));
         
@@ -60,10 +60,9 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
         owner_->setSize(layout_->getWidth(), sm::scaled(DEFAULT_EDITOR_HEIGHT, *owner_));
         owner_->setWantsKeyboardFocus(true);
         
-        // 30Hz
-        startTimer(RenderDevices, 1000 / 30);
+        startTimer(RenderDevices, config::renderIntervalMs);
         
-        startTimer(GrabKeyboardFocus, 100);
+        startTimer(GrabKeyboardFocus, config::focusRetryMs);
         audioProcessor_->addChangeListener(this);
 #if SHOW_TEST_DATA
         togglePaused();

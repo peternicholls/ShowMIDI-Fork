@@ -20,22 +20,13 @@
 #include <JuceHeader.h>
 
 #include "Settings.h"
+#include "Theme.h"
 
 namespace showmidi
 {
     class PropertiesSettings : public Settings
     {
     public:
-        static const String VISUALIZATION;
-        static const String OCTAVE_MIDDLE_C;
-        static const String NOTE_FORMAT;
-        static const String NUMBER_FORMAT;
-        static const String TIMEOUT_DELAY;
-        static const String WINDOW_POSITION;
-        static const String CONTROL_GRAPH_HEIGHT;
-        static const String MIDI_DEVICE_VISIBLE_PREFIX;
-        static const String THEME;
-        
         PropertiesSettings();
         ~PropertiesSettings();
         

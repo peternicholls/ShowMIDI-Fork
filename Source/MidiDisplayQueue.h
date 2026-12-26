@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "Settings.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -11,7 +12,7 @@ namespace showmidi
 // Never retain host buffers, component pointers or variable-length SysEx data.
 struct DisplayEvent
 {
-    static constexpr int preview = 20;
+    static constexpr int preview = config::sysexPreviewBytes;
     std::uint32_t session;
     std::int64_t arrivalMs;
     double timestamp;
@@ -24,7 +25,7 @@ class MidiDisplayQueue
 public:
     using Token = std::uint32_t;
     static_assert(std::atomic<Token>::is_always_lock_free);
-    static constexpr Token capacity = 4096;
+    static constexpr Token capacity = config::queueCapacity;
 
     // Consumer only. Never reset the producer cursor. In-flight writes from
     // before a reset or editor replacement retain the old generation.

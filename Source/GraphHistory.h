@@ -1,15 +1,12 @@
 #pragma once
+#include "Settings.h"
 
 #include <cstddef>
 #include <vector>
 
 namespace showmidi
 {
-    // Graph time runs in 50 ms columns. Keep the last sample mapping to each
-    // column, plus one predecessor for a long sustained value at the left edge.
-    constexpr int graphUnitMs = 50;
-    constexpr std::size_t graphCapacity = 512;
-
+    // Keep the last sample per column and one predecessor for sustained values.
     template<typename Sample, typename Millis>
     void recordGraphSample(std::vector<Sample>& samples, const Sample& point, Millis millis)
     {

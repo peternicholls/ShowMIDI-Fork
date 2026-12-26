@@ -20,6 +20,7 @@
 #include <JuceHeader.h>
 
 #include "Settings.h"
+#include "Theme.h"
 
 namespace showmidi
 {

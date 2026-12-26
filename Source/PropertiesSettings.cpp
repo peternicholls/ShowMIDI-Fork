@@ -19,16 +19,6 @@
 
 namespace showmidi
 {
-    const String PropertiesSettings::VISUALIZATION = { "visualization" };
-    const String PropertiesSettings::OCTAVE_MIDDLE_C = { "octaveMiddleC" };
-    const String PropertiesSettings::NOTE_FORMAT = { "noteFormat" };
-    const String PropertiesSettings::NUMBER_FORMAT = { "numberFormat" };
-    const String PropertiesSettings::TIMEOUT_DELAY = { "timeoutDelay" };
-    const String PropertiesSettings::WINDOW_POSITION = { "windowPosition" };
-    const String PropertiesSettings::CONTROL_GRAPH_HEIGHT = { "controlGraphHeight" };
-    const String PropertiesSettings::MIDI_DEVICE_VISIBLE_PREFIX = { "midiDevice:visible:" };
-    const String PropertiesSettings::THEME = { "theme" };
-
     PropertiesSettings::PropertiesSettings()
     {
         reload();
@@ -128,7 +118,7 @@ namespace showmidi
     
     bool PropertiesSettings::isMidiDeviceVisible(const String& identifier)
     {
-        return getGlobalProperties().getBoolValue(MIDI_DEVICE_VISIBLE_PREFIX + identifier, true);
+        return getGlobalProperties().getBoolValue(MIDI_DEVICE_VISIBLE_PREFIX + identifier, DEFAULT_DEVICE_VISIBLE);
     }
     
     void PropertiesSettings::setMidiDeviceVisible(const String& identifier, bool visible)
@@ -146,8 +136,8 @@ namespace showmidi
     {
         PropertiesFile::Options options;
         options.applicationName = filename;
-        options.filenameSuffix = "settings";
-        options.osxLibrarySubFolder = "Application Support";
+        options.filenameSuffix = config::settingsSuffix;
+        options.osxLibrarySubFolder = config::macSettingsFolder;
 #if JUCE_LINUX
         options.folderName = String(".")+String(ProjectInfo::projectName).toLowerCase();
 #else

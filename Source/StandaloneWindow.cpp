@@ -18,7 +18,6 @@
 #include "StandaloneWindow.h"
 
 #include "StandaloneDevicesComponent.h"
-#include "StandaloneDevicesComponent.h"
 #include "MainLayoutComponent.h"
 #include "MidiDeviceComponent.h"
 #include "SidebarComponent.h"
@@ -32,13 +31,13 @@ namespace showmidi
         {
             main_ = std::make_unique<StandaloneDevicesComponent>();
             layout_ = std::make_unique<MainLayoutComponent>(&SMApp, main_.get(), MainLayoutType::layoutStandalone, main_.get());
-            owner_->setUsingNativeTitleBar(true);
+            owner_->setUsingNativeTitleBar(config::nativeTitleBar);
             
             owner_->setContentNonOwned(layout_.get(), true);
 #if JUCE_IOS
             owner_->setFullScreen(true);
 #else
-            owner_->setResizable(true, true);
+            owner_->setResizable(config::resizable, config::resizeCorner);
             owner_->centreWithSize(owner_->getWidth(), owner_->getHeight());
 #endif
         }

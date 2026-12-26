@@ -26,7 +26,7 @@ namespace showmidi
 {
     AboutComponent::AboutComponent(Theme& theme) : theme_(theme)
     {
-        websiteButton_ = std::make_unique<PaintedButton>("https://uwyn.com");
+        websiteButton_ = std::make_unique<PaintedButton>(config::website);
         closeButton_ = std::make_unique<PaintedButton>("close");
 
         websiteButton_->addListener(this);
@@ -45,15 +45,15 @@ namespace showmidi
         
         g.setFont(theme_.fontLabel());
         g.drawText(ProjectInfo::projectName,
-                   0, theme_.linePosition(1),
+                   0, theme_.linePosition(layout::ABOUT_TITLE_LINE),
                    getWidth(), theme_.labelHeight(),
                    Justification::centred, true);
         g.drawText(ProjectInfo::versionString,
-                   0, theme_.linePosition(2),
+                   0, theme_.linePosition(layout::ABOUT_VERSION_LINE),
                    getWidth(), theme_.labelHeight(),
                    Justification::centred, true);
         
-        g.setColour(theme_.colorData.withAlpha(0.7f));
+        g.setColour(theme_.colorData.withAlpha(palette::optionAlpha));
         g.setFont(theme_.fontData());
         websiteButton_->drawName(g, Justification::centred);
         
@@ -66,9 +66,9 @@ namespace showmidi
     
     void AboutComponent::resized()
     {
-        websiteButton_->setBoundsForTouch(0, theme_.linePosition(4),
+        websiteButton_->setBoundsForTouch(0, theme_.linePosition(layout::ABOUT_LINK_LINE),
                                          getWidth(), theme_.labelHeight());
-        closeButton_->setBoundsForTouch(0, getHeight() - theme_.linePosition(1) - theme_.labelHeight(),
+        closeButton_->setBoundsForTouch(0, getHeight() - theme_.linePosition(layout::ABOUT_BOTTOM_LINES) - theme_.labelHeight(),
                                        getWidth(), theme_.labelHeight());
     }
     
@@ -100,12 +100,12 @@ namespace showmidi
             auto sidebar = parent->getChildComponent(0);  // Sidebar is first child
             auto sidebarWidth = sidebar ? sidebar->getWidth() : 0;
             auto viewportWidth = parentWidth - sidebarWidth;
-            setSize(viewportWidth - sm::scaled(SidebarComponent::X_SETTINGS, *this) * 2, sm::scaled(theme_.linePosition(8), *this));
+            setSize(viewportWidth - sm::scaled(SidebarComponent::X_SETTINGS, *this) * 2, sm::scaled(theme_.linePosition(layout::ABOUT_HEIGHT_LINES), *this));
         }
         else
         {
             // Fallback to standard width if no parent
-            setSize(sm::getStandardWidth(*this) - sm::scaled(SidebarComponent::X_SETTINGS, *this) * 2, sm::scaled(theme_.linePosition(8), *this));
+            setSize(sm::getStandardWidth(*this) - sm::scaled(SidebarComponent::X_SETTINGS, *this) * 2, sm::scaled(theme_.linePosition(layout::ABOUT_HEIGHT_LINES), *this));
         }
     }
 }

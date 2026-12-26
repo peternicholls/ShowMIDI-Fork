@@ -60,6 +60,8 @@ namespace showmidi
             auto visible_svg = visibleSvg_->createCopy();
             visible_svg->replaceColour(Colours::black, theme.colorData);
             
+            const int textInset = layout::macDesktop ? (PORT_Y_SPACING - theme.labelHeight()) / 2 : 0;
+            const int iconInset = textInset + Y_VISIBILITY;
             int y_offset = 0;
             
             Array<MidiDeviceInfo> devices;
@@ -78,15 +80,15 @@ namespace showmidi
                 if (settings.isMidiDeviceVisible(info.identifier))
                 {
                     g.setColour(theme.colorData);
-                    visible_svg->drawAt(g, X_VISIBILITY, (float)y_offset + Y_VISIBILITY, 1.0);
+                    visible_svg->drawAt(g, X_VISIBILITY, (float)y_offset + iconInset, 1.0);
                 }
                 else
                 {
                     g.setColour(theme.colorLabel);
-                    hidden_svg->drawAt(g, X_VISIBILITY, (float)y_offset + Y_VISIBILITY, 1.0);
+                    hidden_svg->drawAt(g, X_VISIBILITY, (float)y_offset + iconInset, 1.0);
                 }
                 g.drawText(info.name,
-                           X_PORT, y_offset,
+                           X_PORT, y_offset + textInset,
                            owner_->getWidth() - X_PORT - PORT_RIGHT_MARGIN, theme.labelHeight(),
                            Justification::centredLeft, true);
                 

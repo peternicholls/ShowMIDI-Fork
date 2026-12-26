@@ -27,8 +27,6 @@ namespace showmidi
 {
 struct MainLayoutComponent::Pimpl : public SidebarListener, public KeyListener
 {
-    static constexpr int DEFAULT_WINDOW_HEIGHT = layout::DEFAULT_WINDOW_HEIGHT;
-    
     Pimpl(MainLayoutComponent* owner, SettingsManager* settings, DeviceManager* deviceManager, MainLayoutType type, Component* content) :
     owner_(owner),
     settingsManager_(settings),
@@ -78,12 +76,12 @@ struct MainLayoutComponent::Pimpl : public SidebarListener, public KeyListener
             deviceManager_->resetChannelData();
             return true;
         }
-        else if (key.getModifiers().isCommandDown() && key.getKeyCode() == 'w')
+        else if (key.getModifiers().isCommandDown() && key.getKeyCode() == config::closeKey)
         {
             JUCEApplication::getInstance()->systemRequestedQuit();
             return true;
         }
-        else if (key.getKeyCode() == 'v' || key.getKeyCode() == 'V')
+        else if (CharacterFunctions::toLowerCase(key.getKeyCode()) == config::visualizationKey)
         {
             auto& settings = settingsManager_->getSettings();
             auto visualization = settings.getVisualization();
@@ -106,7 +104,7 @@ struct MainLayoutComponent::Pimpl : public SidebarListener, public KeyListener
     {
         for (auto file : files)
         {
-            if (file.endsWithIgnoreCase(".svg"))
+            if (file.endsWithIgnoreCase(config::themeExtension))
             {
                 return true;
             }
@@ -156,7 +154,7 @@ MainLayoutComponent::MainLayoutComponent(SettingsManager* s, DeviceManager* d, M
 {
     pimpl_->sidebar_->setup();
     
-    setSize(pimpl_->sidebar_->getWidth() + pimpl_->viewport_->getWidth(), sm::scaled(600, *this));
+    setSize(pimpl_->sidebar_->getWidth() + pimpl_->viewport_->getWidth(), sm::scaled(layout::DEFAULT_WINDOW_HEIGHT, *this));
 }
 
 MainLayoutComponent::~MainLayoutComponent() = default;

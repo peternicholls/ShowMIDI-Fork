@@ -38,7 +38,7 @@ struct DeviceLayout
 
     constexpr bool stackControllers() const noexcept
     {
-        return rowWidthFrom(layout::X_CC, layout::X_CC_DATA) < x(16);
+        return rowWidthFrom(layout::X_CC, layout::X_CC_DATA) < x(layout::MIN_CONTROLLER_WIDTH);
     }
 
     constexpr int controllerLeft() const noexcept

@@ -16,6 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #pragma once
+#include "Settings.h"
 
 #include <JuceHeader.h>
 
@@ -55,27 +56,27 @@ namespace showmidi
     
     static const Theme THEME_DARK =
     {
-        Colour(0xFF29272B), // colorBackground
-        Colour(0xFF201E21), // colorSidebar
-        Colour(0xFF66606B), // colorSeparator
-        Colour(0xFF201E21), // colorTrack
-        Colour(0xFF66606B), // colorLabel
-        Colour(0xFFFFFFFF), // colorData
-        Colour(0xFF66ADF3), // colorPositive
-        Colour(0xFFD8414E), // colorNegative
-        Colour(0xFFFFAB2B)  // colorController
+        Colour(palette::dark::colorBackground),
+        Colour(palette::dark::colorSidebar),
+        Colour(palette::dark::colorSeparator),
+        Colour(palette::dark::colorTrack),
+        Colour(palette::dark::colorLabel),
+        Colour(palette::dark::colorData),
+        Colour(palette::dark::colorPositive),
+        Colour(palette::dark::colorNegative),
+        Colour(palette::dark::colorController)
     };
     
     static const Theme THEME_LIGHT =
     {
-        Colour(0xFFF2F2F2), // colorBackground
-        Colour(0xFFFFFFFF), // colorSidebar
-        Colour(0xFFA0A0A0), // colorSeparator
-        Colour(0xFFFFFFFF), // colorTrack
-        Colour(0xFFA0A0A0), // colorLabel
-        Colour(0xFF222222), // colorData
-        Colour(0xFF66ADF3), // colorPositive
-        Colour(0xFFD8414E), // colorNegative
-        Colour(0xFFFFAB2B)  // colorController
+        Colour(palette::light::colorBackground),
+        Colour(palette::light::colorSidebar),
+        Colour(palette::light::colorSeparator),
+        Colour(palette::light::colorTrack),
+        Colour(palette::light::colorLabel),
+        Colour(palette::light::colorData),
+        Colour(palette::light::colorPositive),
+        Colour(palette::light::colorNegative),
+        Colour(palette::light::colorController)
     };
 }

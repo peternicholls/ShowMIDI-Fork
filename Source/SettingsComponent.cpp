@@ -31,22 +31,22 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
 {
     Pimpl(SettingsComponent* owner, SettingsManager* manager) : owner_(owner), manager_(manager)
     {
-        middleCOct2Button_ = std::make_unique<PaintedButton>("oct 2");
-        middleCOct3Button_ = std::make_unique<PaintedButton>("oct 3");
-        middleCOct4Button_ = std::make_unique<PaintedButton>("oct 4");
+        octaveLowButton_ = std::make_unique<PaintedButton>(String("oct ") + String(config::octaveLow));
+        octaveMiddleButton_ = std::make_unique<PaintedButton>(String("oct ") + String(config::octaveMiddle));
+        octaveHighButton_ = std::make_unique<PaintedButton>(String("oct ") + String(config::octaveHigh));
         notesNameButton_ = std::make_unique<PaintedButton>("name");
         notesNumberButton_ = std::make_unique<PaintedButton>("number");
         numbersDecButton_ = std::make_unique<PaintedButton>("decimal");
         numbersHexButton_ = std::make_unique<PaintedButton>("hexadecimal");
-        timeout2SecButton_ = std::make_unique<PaintedButton>("2sec");
-        timeout5SecButton_ = std::make_unique<PaintedButton>("5sec");
-        timeout10SecButton_ = std::make_unique<PaintedButton>("10sec");
+        timeoutShortButton_ = std::make_unique<PaintedButton>(String(config::timeoutShort) + "sec");
+        timeoutMediumButton_ = std::make_unique<PaintedButton>(String(config::timeoutMedium) + "sec");
+        timeoutLongButton_ = std::make_unique<PaintedButton>(String(config::timeoutLong) + "sec");
         timeoutNeverButton_ = std::make_unique<PaintedButton>("never");
         windowRegularButton_ = std::make_unique<PaintedButton>("regular");
         windowAlwaysOnTopButton_ = std::make_unique<PaintedButton>("always on top");
-        graphHeight1Button_ = std::make_unique<PaintedButton>("compact");
-        graphHeight2Button_ = std::make_unique<PaintedButton>("medium");
-        graphHeight3Button_ = std::make_unique<PaintedButton>("large");
+        graphCompactButton_ = std::make_unique<PaintedButton>("compact");
+        graphMediumButton_ = std::make_unique<PaintedButton>("medium");
+        graphLargeButton_ = std::make_unique<PaintedButton>("large");
         loadThemeButton_ = std::make_unique<PaintedButton>("load");
         saveThemeButton_ = std::make_unique<PaintedButton>("save");
         randomThemeButton_ = std::make_unique<PaintedButton>("random");
@@ -62,22 +62,22 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         colorControllerButton_ = std::make_unique<PaintedButton>();
         closeButton_ = std::make_unique<PaintedButton>();
         
-        middleCOct2Button_->addListener(this);
-        middleCOct3Button_->addListener(this);
-        middleCOct4Button_->addListener(this);
+        octaveLowButton_->addListener(this);
+        octaveMiddleButton_->addListener(this);
+        octaveHighButton_->addListener(this);
         notesNameButton_->addListener(this);
         notesNumberButton_->addListener(this);
         numbersDecButton_->addListener(this);
         numbersHexButton_->addListener(this);
-        timeout2SecButton_->addListener(this);
-        timeout5SecButton_->addListener(this);
-        timeout10SecButton_->addListener(this);
+        timeoutShortButton_->addListener(this);
+        timeoutMediumButton_->addListener(this);
+        timeoutLongButton_->addListener(this);
         timeoutNeverButton_->addListener(this);
         windowRegularButton_->addListener(this);
         windowAlwaysOnTopButton_->addListener(this);
-        graphHeight1Button_->addListener(this);
-        graphHeight2Button_->addListener(this);
-        graphHeight3Button_->addListener(this);
+        graphCompactButton_->addListener(this);
+        graphMediumButton_->addListener(this);
+        graphLargeButton_->addListener(this);
         loadThemeButton_->addListener(this);
         saveThemeButton_->addListener(this);
         randomThemeButton_->addListener(this);
@@ -103,25 +103,25 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         colorValueNegative_.addListener(this);
         colorValueController_.addListener(this);
         
-        owner_->addAndMakeVisible(middleCOct2Button_.get());
-        owner_->addAndMakeVisible(middleCOct3Button_.get());
-        owner_->addAndMakeVisible(middleCOct4Button_.get());
+        owner_->addAndMakeVisible(octaveLowButton_.get());
+        owner_->addAndMakeVisible(octaveMiddleButton_.get());
+        owner_->addAndMakeVisible(octaveHighButton_.get());
         owner_->addAndMakeVisible(notesNameButton_.get());
         owner_->addAndMakeVisible(notesNumberButton_.get());
         owner_->addAndMakeVisible(numbersDecButton_.get());
         owner_->addAndMakeVisible(numbersHexButton_.get());
-        owner_->addAndMakeVisible(timeout2SecButton_.get());
-        owner_->addAndMakeVisible(timeout5SecButton_.get());
-        owner_->addAndMakeVisible(timeout10SecButton_.get());
+        owner_->addAndMakeVisible(timeoutShortButton_.get());
+        owner_->addAndMakeVisible(timeoutMediumButton_.get());
+        owner_->addAndMakeVisible(timeoutLongButton_.get());
         owner_->addAndMakeVisible(timeoutNeverButton_.get());
         if (!manager_->isPlugin() && SystemStats::getOperatingSystemType() != SystemStats::iOS)
         {
             owner_->addAndMakeVisible(windowRegularButton_.get());
             owner_->addAndMakeVisible(windowAlwaysOnTopButton_.get());
         }
-        owner_->addAndMakeVisible(graphHeight1Button_.get());
-        owner_->addAndMakeVisible(graphHeight2Button_.get());
-        owner_->addAndMakeVisible(graphHeight3Button_.get());
+        owner_->addAndMakeVisible(graphCompactButton_.get());
+        owner_->addAndMakeVisible(graphMediumButton_.get());
+        owner_->addAndMakeVisible(graphLargeButton_.get());
         owner_->addAndMakeVisible(loadThemeButton_.get());
         owner_->addAndMakeVisible(saveThemeButton_.get());
         owner_->addAndMakeVisible(randomThemeButton_.get());
@@ -137,7 +137,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         owner_->addAndMakeVisible(colorControllerButton_.get());
         owner_->addAndMakeVisible(closeButton_.get());
         
-        loadThemeChooser_ = std::make_unique<FileChooser>("Please choose which theme to load...", File::getSpecialLocation(File::userHomeDirectory), "*.svg", true, false, manager_->getTopLevelComponent());
+        loadThemeChooser_ = std::make_unique<FileChooser>("Please choose which theme to load...", File::getSpecialLocation(File::userHomeDirectory), String("*") + config::themeExtension, true, false, manager_->getTopLevelComponent());
     }
     
     int getWidth()
@@ -185,11 +185,11 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         int height;
         if (manager_->isPlugin() || SystemStats::getOperatingSystemType() == SystemStats::iOS)
         {
-            height = sm::scaled(theme.linePosition(22.5), *owner_);
+            height = sm::scaled(theme.linePosition(layout::SETTINGS_SHORT_LINES), *owner_);
         }
         else
         {
-            height = sm::scaled(theme.linePosition(25.5), *owner_);
+            height = sm::scaled(theme.linePosition(layout::SETTINGS_FULL_LINES), *owner_);
         }
         
         // Settings box overlays the MIDI device viewport area
@@ -218,28 +218,28 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         auto left_margin = sm::scaled(sm::layout::SETTINGS_LEFT_MARGIN);
         auto button_gap = sm::scaled(sm::layout::SETTINGS_BUTTON_GAP);
         auto button_gap4 = sm::scaled(sm::layout::SETTINGS_BUTTON_GAP_4COL);
-        auto y_offset = theme.linePosition(2);
+        auto y_offset = theme.linePosition(layout::SETTINGS_OPTIONS_LINE);
         auto labelHeight = theme.labelHeight();
         
         // middle c
         
-        auto middleCOct2Width = calculateButtonWidth("oct 2");
-        auto middleCOct3Width = calculateButtonWidth("oct 3");
-        auto middleCOct4Width = calculateButtonWidth("oct 4");
+        auto octaveLowWidth = calculateButtonWidth(octaveLowButton_->getName());
+        auto octaveMiddleWidth = calculateButtonWidth(octaveMiddleButton_->getName());
+        auto octaveHighWidth = calculateButtonWidth(octaveHighButton_->getName());
         
         int x = left_margin;
-        middleCOct2Button_->setBoundsForTouch(x, y_offset, middleCOct2Width, labelHeight);
-        x += middleCOct2Width + button_gap;
-        middleCOct3Button_->setBoundsForTouch(x, y_offset, middleCOct3Width, labelHeight);
-        x += middleCOct3Width + button_gap;
-        middleCOct4Button_->setBoundsForTouch(x, y_offset, middleCOct4Width, labelHeight);
+        octaveLowButton_->setBoundsForTouch(x, y_offset, octaveLowWidth, labelHeight);
+        x += octaveLowWidth + button_gap;
+        octaveMiddleButton_->setBoundsForTouch(x, y_offset, octaveMiddleWidth, labelHeight);
+        x += octaveMiddleWidth + button_gap;
+        octaveHighButton_->setBoundsForTouch(x, y_offset, octaveHighWidth, labelHeight);
         
         // note format
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
-        auto notesNameWidth = calculateButtonWidth("name");
-        auto notesNumberWidth = calculateButtonWidth("number");
+        auto notesNameWidth = calculateButtonWidth(notesNameButton_->getName());
+        auto notesNumberWidth = calculateButtonWidth(notesNumberButton_->getName());
         
         x = left_margin;
         notesNameButton_->setBoundsForTouch(x, y_offset, notesNameWidth, labelHeight);
@@ -248,10 +248,10 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         // number format
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
-        auto numbersDecWidth = calculateButtonWidth("decimal");
-        auto numbersHexWidth = calculateButtonWidth("hexadecimal");
+        auto numbersDecWidth = calculateButtonWidth(numbersDecButton_->getName());
+        auto numbersHexWidth = calculateButtonWidth(numbersHexButton_->getName());
         
         x = left_margin;
         numbersDecButton_->setBoundsForTouch(x, y_offset, numbersDecWidth, labelHeight);
@@ -260,30 +260,30 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
 
         // timeout delay  NB: uses 4-column gap!
 
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
-        auto timeout2SecWidth = calculateButtonWidth("2sec");
-        auto timeout5SecWidth = calculateButtonWidth("5sec");
-        auto timeout10SecWidth = calculateButtonWidth("10sec");
-        auto timeoutNeverWidth = calculateButtonWidth("never");
+        auto timeoutShortWidth = calculateButtonWidth(timeoutShortButton_->getName());
+        auto timeoutMediumWidth = calculateButtonWidth(timeoutMediumButton_->getName());
+        auto timeoutLongWidth = calculateButtonWidth(timeoutLongButton_->getName());
+        auto timeoutNeverWidth = calculateButtonWidth(timeoutNeverButton_->getName());
         
         x = left_margin;
-        timeout2SecButton_->setBoundsForTouch(x, y_offset, timeout2SecWidth, labelHeight);
-        x += timeout2SecWidth + button_gap4;
-        timeout5SecButton_->setBoundsForTouch(x, y_offset, timeout5SecWidth, labelHeight);
-        x += timeout5SecWidth + button_gap4;
-        timeout10SecButton_->setBoundsForTouch(x, y_offset, timeout10SecWidth, labelHeight);
-        x += timeout10SecWidth + button_gap4;
+        timeoutShortButton_->setBoundsForTouch(x, y_offset, timeoutShortWidth, labelHeight);
+        x += timeoutShortWidth + button_gap4;
+        timeoutMediumButton_->setBoundsForTouch(x, y_offset, timeoutMediumWidth, labelHeight);
+        x += timeoutMediumWidth + button_gap4;
+        timeoutLongButton_->setBoundsForTouch(x, y_offset, timeoutLongWidth, labelHeight);
+        x += timeoutLongWidth + button_gap4;
         timeoutNeverButton_->setBoundsForTouch(x, y_offset, timeoutNeverWidth, labelHeight);
         
         if (!manager_->isPlugin() && SystemStats::getOperatingSystemType() != SystemStats::iOS)
         {
             // window position
             
-            y_offset += theme.linePosition(3);
+            y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
             
-            auto windowRegularWidth = calculateButtonWidth("regular");
-            auto windowAlwaysOnTopWidth = calculateButtonWidth("always on top");
+            auto windowRegularWidth = calculateButtonWidth(windowRegularButton_->getName());
+            auto windowAlwaysOnTopWidth = calculateButtonWidth(windowAlwaysOnTopButton_->getName());
             
             x = left_margin;
             windowRegularButton_->setBoundsForTouch(x, y_offset, windowRegularWidth, labelHeight);
@@ -293,27 +293,27 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         // control graph height
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
-        auto graphHeight1Width = calculateButtonWidth("compact");
-        auto graphHeight2Width = calculateButtonWidth("medium");
-        auto graphHeight3Width = calculateButtonWidth("large");
+        auto graphCompactWidth = calculateButtonWidth(graphCompactButton_->getName());
+        auto graphMediumWidth = calculateButtonWidth(graphMediumButton_->getName());
+        auto graphLargeWidth = calculateButtonWidth(graphLargeButton_->getName());
         
         x = left_margin;
-        graphHeight1Button_->setBoundsForTouch(x, y_offset, graphHeight1Width, labelHeight);
-        x += graphHeight1Width + button_gap;
-        graphHeight2Button_->setBoundsForTouch(x, y_offset, graphHeight2Width, labelHeight);
-        x += graphHeight2Width + button_gap;
-        graphHeight3Button_->setBoundsForTouch(x, y_offset, graphHeight3Width, labelHeight);
+        graphCompactButton_->setBoundsForTouch(x, y_offset, graphCompactWidth, labelHeight);
+        x += graphCompactWidth + button_gap;
+        graphMediumButton_->setBoundsForTouch(x, y_offset, graphMediumWidth, labelHeight);
+        x += graphMediumWidth + button_gap;
+        graphLargeButton_->setBoundsForTouch(x, y_offset, graphLargeWidth, labelHeight);
         
         // active theme NB: uses 4-column gap!
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
-        auto loadThemeWidth = calculateButtonWidth("load");
-        auto saveThemeWidth = calculateButtonWidth("save");
-        auto randomThemeWidth = calculateButtonWidth("random");
-        auto resetThemeWidth = calculateButtonWidth("reset");
+        auto loadThemeWidth = calculateButtonWidth(loadThemeButton_->getName());
+        auto saveThemeWidth = calculateButtonWidth(saveThemeButton_->getName());
+        auto randomThemeWidth = calculateButtonWidth(randomThemeButton_->getName());
+        auto resetThemeWidth = calculateButtonWidth(resetThemeButton_->getName());
         
         x = left_margin;
         loadThemeButton_->setBoundsForTouch(x, y_offset, loadThemeWidth, labelHeight);
@@ -326,12 +326,12 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         // theme colours
         
-        y_offset += theme.linePosition(2);
+        y_offset += theme.linePosition(layout::SWATCH_GAP_LINES);
         
         int color_x = sm::scaled(sm::layout::SETTINGS_LEFT_MARGIN);
-        int color_x_offset = (int)(theme.lineHeight() * 1.5);
+        int color_x_offset = theme.linePosition(layout::SWATCH_PITCH_LINES);
         int color_y = y_offset;
-        int color_y_offset = (int)(theme.lineHeight() * 1.5);
+        int color_y_offset = theme.linePosition(layout::SWATCH_PITCH_LINES);
         int color_w = theme.lineHeight();
         int color_h = theme.lineHeight();
         
@@ -356,8 +356,9 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         // close button
         
-        closeButton_->setBoundsForTouch(getWidth() - sm::scaled(sm::layout::SETTINGS_CLOSE_BUTTON_RIGHT), theme.linePosition(1) - theme.labelHeight() + sm::scaled(sm::layout::SETTINGS_CLOSE_BUTTON_TOP),
-                                        sm::scaled(sm::layout::SETTINGS_CLOSE_BUTTON_WIDTH), theme.labelHeight());
+        closeButton_->setBoundsForTouch(getWidth() - sm::scaled(layout::SETTINGS_CLOSE_BUTTON_RIGHT) - closeSvg_->getWidth(),
+                                        sm::scaled(layout::SETTINGS_CLOSE_BUTTON_TOP),
+                                        closeSvg_->getWidth(), closeSvg_->getHeight());
         
     }
     void paint(Graphics& g)
@@ -370,7 +371,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         g.setColour(theme.colorData);
         g.drawRect(Rectangle<int>{0, 0, getWidth(), getHeight()}); // TODO: Use dpi scaling width of container column
 
-        auto y_offset = theme.linePosition(1);
+        auto y_offset = theme.linePosition(layout::SETTINGS_TITLE_LINE);
         
         // middle c
         
@@ -381,17 +382,17 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                    getWidth(), theme.labelHeight(),
                    Justification::centredLeft, true);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
-        setSettingOptionFont(g, [&settings] () { return settings.getOctaveMiddleC() == 2; });
-        middleCOct2Button_->drawName(g, Justification::centredLeft);
-        setSettingOptionFont(g, [&settings] () { return settings.getOctaveMiddleC() == 3; });
-        middleCOct3Button_->drawName(g, Justification::centredLeft);
-        setSettingOptionFont(g, [&settings] () { return settings.getOctaveMiddleC() == 4; });
-        middleCOct4Button_->drawName(g, Justification::centredLeft);
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
+        setSettingOptionFont(g, [&settings] () { return settings.getOctaveMiddleC() == config::octaveLow; });
+        octaveLowButton_->drawName(g, Justification::centredLeft);
+        setSettingOptionFont(g, [&settings] () { return settings.getOctaveMiddleC() == config::octaveMiddle; });
+        octaveMiddleButton_->drawName(g, Justification::centredLeft);
+        setSettingOptionFont(g, [&settings] () { return settings.getOctaveMiddleC() == config::octaveHigh; });
+        octaveHighButton_->drawName(g, Justification::centredLeft);
         
         // note format
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
         g.setColour(theme.colorData);
         g.setFont(theme.fontLabel());
@@ -400,7 +401,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                    getWidth(), theme.labelHeight(),
                    Justification::centredLeft, true);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
         setSettingOptionFont(g, [&settings] () { return settings.getNoteFormat() == NoteFormat::formatName; });
         notesNameButton_->drawName(g, Justification::centredLeft);
         setSettingOptionFont(g, [&settings] () { return settings.getNoteFormat() == NoteFormat::formatNumber; });
@@ -408,7 +409,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         // number format
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
         g.setColour(theme.colorData);
         g.setFont(theme.fontLabel());
@@ -417,7 +418,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                    getWidth(), theme.labelHeight(),
                    Justification::centredLeft, true);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
         setSettingOptionFont(g, [&settings] () { return settings.getNumberFormat() == NumberFormat::formatDecimal; });
         numbersDecButton_->drawName(g, Justification::centredLeft);
         setSettingOptionFont(g, [&settings] () { return settings.getNumberFormat() == NumberFormat::formatHexadecimal; });
@@ -425,7 +426,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         // timeout delay
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
         g.setColour(theme.colorData);
         g.setFont(theme.fontLabel());
@@ -434,21 +435,21 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                    getWidth(), theme.labelHeight(),
                    Justification::centredLeft, true);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
-        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == 2; });
-        timeout2SecButton_->drawName(g, Justification::centredLeft);
-        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == 5; });
-        timeout5SecButton_->drawName(g, Justification::centredLeft);
-        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == 10; });
-        timeout10SecButton_->drawName(g, Justification::centredLeft);
-        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == 0; });
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
+        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == config::timeoutShort; });
+        timeoutShortButton_->drawName(g, Justification::centredLeft);
+        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == config::timeoutMedium; });
+        timeoutMediumButton_->drawName(g, Justification::centredLeft);
+        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == config::timeoutLong; });
+        timeoutLongButton_->drawName(g, Justification::centredLeft);
+        setSettingOptionFont(g, [&settings] () { return settings.getTimeoutDelay() == config::timeoutNever; });
         timeoutNeverButton_->drawName(g, Justification::centredLeft);
         
         if (!manager_->isPlugin() && SystemStats::getOperatingSystemType() != SystemStats::iOS)
         {
             // window position
             
-            y_offset += theme.linePosition(3);
+            y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
             
             g.setColour(theme.colorData);
             g.setFont(theme.fontLabel());
@@ -457,7 +458,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                        getWidth(), theme.labelHeight(),
                        Justification::centredLeft, true);
             
-            g.setColour(theme.colorData.withAlpha(0.7f));
+            g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
             setSettingOptionFont(g, [&settings] () { return settings.getWindowPosition() == WindowPosition::windowRegular; });
             windowRegularButton_->drawName(g, Justification::centredLeft);
             setSettingOptionFont(g, [&settings] () { return settings.getWindowPosition() == WindowPosition::windowAlwaysOnTop; });
@@ -466,7 +467,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         
         // control graph height
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
         g.setColour(theme.colorData);
         g.setFont(theme.fontLabel());
@@ -475,17 +476,17 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                    getWidth(), theme.labelHeight(),
                    Justification::centredLeft, true);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
-        setSettingOptionFont(g, [&settings] () { return settings.getControlGraphHeight() == 1; });
-        graphHeight1Button_->drawName(g, Justification::centredLeft);
-        setSettingOptionFont(g, [&settings] () { return settings.getControlGraphHeight() == 2; });
-        graphHeight2Button_->drawName(g, Justification::centredLeft);
-        setSettingOptionFont(g, [&settings] () { return settings.getControlGraphHeight() == 3; });
-        graphHeight3Button_->drawName(g, Justification::centredLeft);
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
+        setSettingOptionFont(g, [&settings] () { return settings.getControlGraphHeight() == config::graphCompact; });
+        graphCompactButton_->drawName(g, Justification::centredLeft);
+        setSettingOptionFont(g, [&settings] () { return settings.getControlGraphHeight() == config::graphMedium; });
+        graphMediumButton_->drawName(g, Justification::centredLeft);
+        setSettingOptionFont(g, [&settings] () { return settings.getControlGraphHeight() == config::graphLarge; });
+        graphLargeButton_->drawName(g, Justification::centredLeft);
         
         // active theme
         
-        y_offset += theme.linePosition(3);
+        y_offset += theme.linePosition(layout::SETTINGS_SECTION_LINES);
         
         g.setColour(theme.colorData);
         g.setFont(theme.fontLabel());
@@ -494,19 +495,19 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
                    getWidth(), theme.labelHeight(),
                    Justification::centredLeft, true);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
         g.setFont(theme.fontData());
         loadThemeButton_->drawName(g, Justification::centredLeft);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
         g.setFont(theme.fontData());
         saveThemeButton_->drawName(g, Justification::centredLeft);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
         g.setFont(theme.fontData());
         randomThemeButton_->drawName(g, Justification::centredLeft);
         
-        g.setColour(theme.colorData.withAlpha(0.7f));
+        g.setColour(theme.colorData.withAlpha(palette::optionAlpha));
         g.setFont(theme.fontData());
         resetThemeButton_->drawName(g, Justification::centredLeft);
         
@@ -515,47 +516,47 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         g.setColour(theme.colorBackground);
         g.fillEllipse(colorBackgroundButton_->getBoundsForDrawing());
         g.setColour(theme.colorBackground.contrasting());
-        g.drawEllipse(colorBackgroundButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorBackgroundButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorSidebar);
         g.fillEllipse(colorSidebarButton_->getBoundsForDrawing());
         g.setColour(theme.colorSidebar.contrasting());
-        g.drawEllipse(colorSidebarButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorSidebarButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorSeparator);
         g.fillEllipse(colorSeparatorButton_->getBoundsForDrawing());
         g.setColour(theme.colorSeparator.contrasting());
-        g.drawEllipse(colorSeparatorButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorSeparatorButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorTrack);
         g.fillEllipse(colorTrackButton_->getBoundsForDrawing());
         g.setColour(theme.colorTrack.contrasting());
-        g.drawEllipse(colorTrackButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorTrackButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorLabel);
         g.fillEllipse(colorLabelButton_->getBoundsForDrawing());
         g.setColour(theme.colorLabel.contrasting());
-        g.drawEllipse(colorLabelButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorLabelButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorData);
         g.fillEllipse(colorDataButton_->getBoundsForDrawing());
         g.setColour(theme.colorData.contrasting());
-        g.drawEllipse(colorDataButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorDataButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorPositive);
         g.fillEllipse(colorPositiveButton_->getBoundsForDrawing());
         g.setColour(theme.colorPositive.contrasting());
-        g.drawEllipse(colorPositiveButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorPositiveButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorNegative);
         g.fillEllipse(colorNegativeButton_->getBoundsForDrawing());
         g.setColour(theme.colorNegative.contrasting());
-        g.drawEllipse(colorNegativeButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorNegativeButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         g.setColour(theme.colorController);
         g.fillEllipse(colorControllerButton_->getBoundsForDrawing());
         g.setColour(theme.colorController.contrasting());
-        g.drawEllipse(colorControllerButton_->getBoundsForDrawing(), 1);
+        g.drawEllipse(colorControllerButton_->getBoundsForDrawing(), layout::SWATCH_STROKE);
         
         // close button
         
@@ -569,19 +570,19 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         auto& settings = manager_->getSettings();
         auto& theme = settings.getTheme();
         
-        if (buttonThatWasClicked == middleCOct2Button_.get())
+        if (buttonThatWasClicked == octaveLowButton_.get())
         {
-            settings.setOctaveMiddleC(2);
+            settings.setOctaveMiddleC(config::octaveLow);
             repaint();
         }
-        else if (buttonThatWasClicked == middleCOct3Button_.get())
+        else if (buttonThatWasClicked == octaveMiddleButton_.get())
         {
-            settings.setOctaveMiddleC(3);
+            settings.setOctaveMiddleC(config::octaveMiddle);
             repaint();
         }
-        else if (buttonThatWasClicked == middleCOct4Button_.get())
+        else if (buttonThatWasClicked == octaveHighButton_.get())
         {
-            settings.setOctaveMiddleC(4);
+            settings.setOctaveMiddleC(config::octaveHigh);
             repaint();
         }
         else if (buttonThatWasClicked == notesNameButton_.get())
@@ -604,24 +605,24 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
             settings.setNumberFormat(NumberFormat::formatHexadecimal);
             repaint();
         }
-        else if (buttonThatWasClicked == timeout2SecButton_.get())
+        else if (buttonThatWasClicked == timeoutShortButton_.get())
         {
-            settings.setTimeoutDelay(2);
+            settings.setTimeoutDelay(config::timeoutShort);
             repaint();
         }
-        else if (buttonThatWasClicked == timeout5SecButton_.get())
+        else if (buttonThatWasClicked == timeoutMediumButton_.get())
         {
-            settings.setTimeoutDelay(5);
+            settings.setTimeoutDelay(config::timeoutMedium);
             repaint();
         }
-        else if (buttonThatWasClicked == timeout10SecButton_.get())
+        else if (buttonThatWasClicked == timeoutLongButton_.get())
         {
-            settings.setTimeoutDelay(10);
+            settings.setTimeoutDelay(config::timeoutLong);
             repaint();
         }
         else if (buttonThatWasClicked == timeoutNeverButton_.get())
         {
-            settings.setTimeoutDelay(0);
+            settings.setTimeoutDelay(config::timeoutNever);
             repaint();
         }
         else if (buttonThatWasClicked == windowRegularButton_.get())
@@ -634,19 +635,19 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
             settings.setWindowPosition(WindowPosition::windowAlwaysOnTop);
             repaint();
         }
-        else if (buttonThatWasClicked == graphHeight1Button_.get())
+        else if (buttonThatWasClicked == graphCompactButton_.get())
         {
-            settings.setControlGraphHeight(1);
+            settings.setControlGraphHeight(config::graphCompact);
             repaint();
         }
-        else if (buttonThatWasClicked == graphHeight2Button_.get())
+        else if (buttonThatWasClicked == graphMediumButton_.get())
         {
-            settings.setControlGraphHeight(2);
+            settings.setControlGraphHeight(config::graphMedium);
             repaint();
         }
-        else if (buttonThatWasClicked == graphHeight3Button_.get())
+        else if (buttonThatWasClicked == graphLargeButton_.get())
         {
-            settings.setControlGraphHeight(3);
+            settings.setControlGraphHeight(config::graphLarge);
             repaint();
         }
         else if (buttonThatWasClicked == loadThemeButton_.get())
@@ -666,7 +667,7 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
         }
         else if (buttonThatWasClicked == saveThemeButton_.get())
         {
-            saveThemeChooser_.reset(new FileChooser("Please choose where to save the theme...", File::getSpecialLocation(File::userHomeDirectory).getChildFile("theme.svg"), "*.svg", true, false, manager_->getTopLevelComponent()));
+            saveThemeChooser_.reset(new FileChooser("Please choose where to save the theme...", File::getSpecialLocation(File::userHomeDirectory).getChildFile(String(config::themeFileStem) + config::themeExtension), String("*") + config::themeExtension, true, false, manager_->getTopLevelComponent()));
             saveThemeChooser_->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this] (const FileChooser& chooser)
                                            {
                 if (chooser.getURLResults().isEmpty())
@@ -799,22 +800,22 @@ struct SettingsComponent::Pimpl : public Button::Listener, public Value::Listene
     SettingsComponent* const owner_;
     SettingsManager* const manager_;
     
-    std::unique_ptr<PaintedButton> middleCOct2Button_;
-    std::unique_ptr<PaintedButton> middleCOct3Button_;
-    std::unique_ptr<PaintedButton> middleCOct4Button_;
+    std::unique_ptr<PaintedButton> octaveLowButton_;
+    std::unique_ptr<PaintedButton> octaveMiddleButton_;
+    std::unique_ptr<PaintedButton> octaveHighButton_;
     std::unique_ptr<PaintedButton> notesNameButton_;
     std::unique_ptr<PaintedButton> notesNumberButton_;
     std::unique_ptr<PaintedButton> numbersDecButton_;
     std::unique_ptr<PaintedButton> numbersHexButton_;
-    std::unique_ptr<PaintedButton> timeout2SecButton_;
-    std::unique_ptr<PaintedButton> timeout5SecButton_;
-    std::unique_ptr<PaintedButton> timeout10SecButton_;
+    std::unique_ptr<PaintedButton> timeoutShortButton_;
+    std::unique_ptr<PaintedButton> timeoutMediumButton_;
+    std::unique_ptr<PaintedButton> timeoutLongButton_;
     std::unique_ptr<PaintedButton> timeoutNeverButton_;
     std::unique_ptr<PaintedButton> windowRegularButton_;
     std::unique_ptr<PaintedButton> windowAlwaysOnTopButton_;
-    std::unique_ptr<PaintedButton> graphHeight1Button_;
-    std::unique_ptr<PaintedButton> graphHeight2Button_;
-    std::unique_ptr<PaintedButton> graphHeight3Button_;
+    std::unique_ptr<PaintedButton> graphCompactButton_;
+    std::unique_ptr<PaintedButton> graphMediumButton_;
+    std::unique_ptr<PaintedButton> graphLargeButton_;
     std::unique_ptr<PaintedButton> loadThemeButton_;
     std::unique_ptr<PaintedButton> saveThemeButton_;
     std::unique_ptr<PaintedButton> randomThemeButton_;

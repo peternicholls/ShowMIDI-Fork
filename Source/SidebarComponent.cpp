@@ -91,8 +91,6 @@ namespace showmidi
                         
             if (sidebarType_ == SidebarType::sidebarExpandable)
             {
-                collapsedButton_->setVisible(true);
-                
                 portList_ = std::make_unique<PortListComponent>(settingsManager_);
                 
                 portViewport_ = std::make_unique<Viewport>();
@@ -101,6 +99,7 @@ namespace showmidi
                 portViewport_->setScrollBarThickness(sm::scaled(showmidi::layout::SCROLLBAR_THICKNESS, *owner_));
                 portViewport_->setViewedComponent(portList_.get(), false);
                 owner_->addChildComponent(portViewport_.get());
+                setExpanded(config::sidebarInitiallyExpanded);
             }
             else
             {
@@ -140,38 +139,22 @@ namespace showmidi
             owner_->repaint();
         }
 
+        void setExpanded(bool expanded)
+        {
+            expanded_ = expanded;
+            collapsedButton_->setVisible(!expanded);
+            expandedButton_->setVisible(expanded);
+            settingsButton_->setVisible(expanded);
+            if (portViewport_) portViewport_->setVisible(expanded);
+        }
+
         void buttonClicked(Button* button)
         {
-            if (button == collapsedButton_.get())
+            if (button == collapsedButton_.get() || button == expandedButton_.get())
             {
-                expanded_ = true;
-                collapsedButton_->setVisible(false);
-                expandedButton_->setVisible(true);
-                settingsButton_->setVisible(true);
-                if (portViewport_.get())
-                {
-                    portViewport_->setVisible(true);
-                }
-                
+                setExpanded(button == collapsedButton_.get());
                 settings_->setVisible(false);
                 about_->setVisible(false);
-                
-                listener_->sidebarChangedWidth();
-            }
-            else if (button == expandedButton_.get())
-            {
-                expanded_ = false;
-                collapsedButton_->setVisible(true);
-                expandedButton_->setVisible(false);
-                settingsButton_->setVisible(false);
-                if (portViewport_.get())
-                {
-                    portViewport_->setVisible(false);
-                }
-                
-                settings_->setVisible(false);
-                about_->setVisible(false);
-                
                 listener_->sidebarChangedWidth();
             }
             else if (button == playButton_.get() || button == pauseButton_.get())

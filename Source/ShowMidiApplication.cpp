@@ -26,7 +26,7 @@ namespace showmidi
         Pimpl()
         {
             // poll for MIDI devices refresh
-            startTimerHz(5);
+            startTimerHz(config::devicePollHz);
         }
         
         ~Pimpl()
@@ -88,7 +88,7 @@ namespace showmidi
     
     bool ShowMidiApplication::moreThanOneInstanceAllowed()
     {
-        return true;
+        return config::allowMultipleInstances;
     }
     
     UwynLookAndFeel& ShowMidiApplication::getLookAndFeel()
