@@ -39,6 +39,7 @@ struct Counter : juce::MidiInputCallback
 int main(int argc, char** argv)
 {
     using namespace std::chrono_literals;
+    juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && std::string(argv[1]) == "--physical-idle")
     {
         const auto devices = juce::MidiInput::getAvailableDevices();

@@ -112,9 +112,10 @@ int main(int argc, char** argv)
         sustainedHistory();
         return 0;
     }
+    const bool soak = argc > 1 && std::string(argv[1]) == "--soak";
     const bool timing = argc > 1 && std::string(argv[1]) == "--timing";
     const bool graphs = argc > 1 && std::string(argv[1]) == "--graphs";
-    const bool graphTiming = argc > 1 && std::string(argv[1]) == "--graph-timing";
+    const bool graphTiming = soak || (argc > 1 && std::string(argv[1]) == "--graph-timing");
     const bool reuse = argc > 1 && (std::string(argv[1]) == "--reuse"
                                   || std::string(argv[1]) == "--reuse-graph");
     if (graphs && argc > 3)
@@ -123,6 +124,11 @@ int main(int argc, char** argv)
         Desktop::getInstance().setGlobalScaleFactor(String(argv[2]).getFloatValue());
     for (auto& d : Desktop::getInstance().getDisplays().displays)
         std::cout << "display " << d.totalArea.toString() << " scale=" << d.scale << std::endl;
+    // Desktop component bounds are logical. Rasterise at the requested scale
+    // for timing comparisons, including the reused-image path.
+    const float raster = graphs && argc > 3 ? String(argv[3]).getFloatValue()
+        : (argc > 2 && !graphs ? String(argv[2]).getFloatValue() : 1.0f);
+    check(raster >= 0.25f && raster <= 4.0f, "invalid raster scale");
     auto processor = std::make_unique<ShowMIDIPluginAudioProcessor>();
     auto& p = *processor;
     p.prepareToPlay(48000, 512);
@@ -177,7 +183,7 @@ int main(int argc, char** argv)
                              MidiMessage::pitchWheel(1,9200)})
                 view->handleIncomingMidiMessage(msg);
             view->render();
-            auto image = view->createComponentSnapshot(view->getLocalBounds());
+            auto image = view->createComponentSnapshot(view->getLocalBounds(), true, raster);
             FileOutputStream out(File::getCurrentWorkingDirectory().getChildFile(argv[1]));
             check(out.openedOk() && out.setPosition(0) && out.truncate().wasOk()
                   && PNGImageFormat().writeImageToStream(image, out), "snapshot write");
@@ -202,7 +208,7 @@ int main(int argc, char** argv)
             {
                 p.getSettings().setVisualization(mode);
                 view->render();
-                auto image = view->createComponentSnapshot(view->getLocalBounds());
+                auto image = view->createComponentSnapshot(view->getLocalBounds(), true, raster);
                 FileOutputStream out(directory.getChildFile(mode == visualizationBar ? "bar.png" : "graph.png"));
                 check(out.openedOk() && out.setPosition(0) && out.truncate().wasOk()
                       && PNGImageFormat().writeImageToStream(image, out), "graph snapshot");
@@ -216,9 +222,16 @@ int main(int argc, char** argv)
         }
         std::vector<long long> blocks, frames, drains;
         std::vector<long long> snapshotCpu;
-        Image reusedImage(Image::ARGB, view->getWidth(), view->getHeight(), true);
-        for (int i = 0; i < 1000; ++i)
+        Image reusedImage(Image::ARGB, roundToInt(view->getWidth() * raster),
+                          roundToInt(view->getHeight() * raster), true);
+        const auto epoch = SteadyClock::now();
+        for (int i = 0; i < (soak ? 1800 : 1000); ++i)
         {
+            if (soak)
+            {
+                std::this_thread::sleep_until(epoch + std::chrono::microseconds(i * 1000000LL / 30));
+                if (i % 300 == 0) std::cout << "frame=" << i << " rss KiB=" << residentKiB() << std::endl;
+            }
             if (i == 250 || i == 500) view->setPaused(i == 250);
             const auto start = SteadyClock::now();
             p.processBlock(audio,midi);
@@ -231,11 +244,12 @@ int main(int argc, char** argv)
             {
                 reusedImage.clear(reusedImage.getBounds());
                 Graphics graphics(reusedImage);
+                graphics.addTransform(AffineTransform::scale(raster));
                 view->paintEntireComponent(graphics, true);
             }
             else
             {
-                image = view->createComponentSnapshot(view->getLocalBounds());
+                image = view->createComponentSnapshot(view->getLocalBounds(), true, raster);
             }
             const auto cpuEnd = threadCpuNs();
             const auto painted = SteadyClock::now();
@@ -251,6 +265,7 @@ int main(int argc, char** argv)
                     std::cout << "slow frame=" << i << " wall ns=" << frames[i]
                               << " drain ns=" << drains[i] << " snapshot thread CPU ns=" << snapshotCpu[i] << std::endl;
         }
+        if (soak) std::cout << "end rss KiB=" << residentKiB() << std::endl;
         report("block",blocks);
         report("drain",drains);
         report("drain+snapshot",frames);
