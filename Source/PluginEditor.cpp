@@ -29,7 +29,7 @@
 
 namespace showmidi
 {
-struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public SettingsManager, public DeviceManager
+struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public SettingsManager, public DeviceManager, private ChangeListener
 {
     static constexpr int DEFAULT_EDITOR_HEIGHT = layout::DEFAULT_EDITOR_HEIGHT;
     
@@ -43,9 +43,9 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     owner_(owner),
     audioProcessor_(p)
     {
-        Desktop::getInstance().setDefaultLookAndFeel(&lookAndFeel_);
+        owner_->setLookAndFeel(&lookAndFeel_);
         
-        midiDevice_ = std::make_unique<MidiDeviceComponent>(this, "ShowMIDI");
+        midiDevice_ = std::make_unique<MidiDeviceComponent>(this, "ShowMIDI", &p->displayQueue());
         layout_ = std::make_unique<MainLayoutComponent>(this, this, MainLayoutType::layoutPlugin, midiDevice_.get());
         
         owner_->setResizable(true, true);
@@ -64,6 +64,7 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
         startTimer(RenderDevices, 1000 / 30);
         
         startTimer(GrabKeyboardFocus, 100);
+        audioProcessor_->addChangeListener(this);
 #if SHOW_TEST_DATA
         togglePaused();
 #endif
@@ -71,7 +72,14 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     
     ~Pimpl()
     {
+        commitThemePreview();
+        audioProcessor_->removeChangeListener(this);
         stopTimer(RenderDevices);
+        stopTimer(GrabKeyboardFocus);
+        // Unregister sidebar listeners while their lists still exist.
+        layout_.reset();
+        midiDevice_.reset();
+        owner_->setLookAndFeel(nullptr);
     }
     
     void handleIncomingMidiMessage(const MidiMessage& msg)
@@ -152,7 +160,7 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     
     void resized(int height)
     {
-        layout_->setBounds(0, 0, layout_->getWidth(), height);
+        layout_->setBounds(0, 0, owner_->getWidth(), height);
     }
     
     bool isPlugin() override
@@ -174,15 +182,20 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
         return audioProcessor_->getSettings();
     }
     
+    void changeListenerCallback(ChangeBroadcaster*) override
+    {
+        owner_->repaint();
+    }
+
     void applySettings() override
     {
+        audioProcessor_->notifySettingsChanged();
         owner_->repaint();
     }
     
     void storeSettings() override
     {
-        audioProcessor_->getSettings().storeTheme();
-        owner_->repaint();
+        applySettings();
     }
     
     MidiDevicesListeners& getMidiDevicesListeners() override
@@ -206,7 +219,10 @@ struct ShowMIDIPluginAudioProcessorEditor::Pimpl : public MultiTimer, public Set
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Pimpl)
 };
 
-ShowMIDIPluginAudioProcessorEditor::ShowMIDIPluginAudioProcessorEditor(ShowMIDIPluginAudioProcessor* p) : AudioProcessorEditor(p), pimpl_(new Pimpl(this, p)) {
+ShowMIDIPluginAudioProcessorEditor::ShowMIDIPluginAudioProcessorEditor(ShowMIDIPluginAudioProcessor* p) : AudioProcessorEditor(p)
+{
+    // JUCE can synchronously call resized() while Pimpl configures the owner.
+    pimpl_ = std::make_unique<Pimpl>(this, p);
 }
 
 ShowMIDIPluginAudioProcessorEditor::~ShowMIDIPluginAudioProcessorEditor() = default;
@@ -223,7 +239,7 @@ void ShowMIDIPluginAudioProcessorEditor::paint(Graphics& g)
 
 void ShowMIDIPluginAudioProcessorEditor::resized()
 {
-    if (pimpl_.get() && isVisible() && getHeight() > 0)
+    if (pimpl_.get() && getHeight() > 0)
     {
         pimpl_->resized(getHeight());
     }

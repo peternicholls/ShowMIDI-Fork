@@ -21,12 +21,22 @@
 
 namespace showmidi
 {
-    ShowMIDIPluginAudioProcessor::ShowMIDIPluginAudioProcessor() : AudioProcessor(BusesProperties())
+    ShowMIDIPluginAudioProcessor::ShowMIDIPluginAudioProcessor() : AudioProcessor(
+#if JUCE_MAC && JUCE_MAJOR_VERSION == 7
+        // The JUCE 7 AU wrapper creates a stereo timing bus for MIDI effects
+        // but derives supported channel counts from the processor.
+        PluginHostType::getPluginLoadedAs() == wrapperType_AudioUnit
+            ? BusesProperties().withOutput("Timing", AudioChannelSet::stereo(), true)
+            :
+#endif
+        BusesProperties())
     {
+        cacheState();
     }
     
     ShowMIDIPluginAudioProcessor::~ShowMIDIPluginAudioProcessor()
     {
+        cancelPendingUpdate();
     }
     
     const String ShowMIDIPluginAudioProcessor::getName() const
@@ -85,18 +95,21 @@ namespace showmidi
     {
     }
 
-    void ShowMIDIPluginAudioProcessor::processBlock(AudioBuffer<float>&, MidiBuffer& midiMessages)
+    void ShowMIDIPluginAudioProcessor::processBlock(AudioBuffer<float>& audio, MidiBuffer& midiMessages)
     {
         ScopedNoDenormals noDenormals;
+#if JUCE_MAC && JUCE_MAJOR_VERSION == 7
+        if (wrapperType == wrapperType_AudioUnit) audio.clear();
+#else
+        ignoreUnused(audio);
+#endif
         
+        const auto session = displayQueue_.session();
+        if (!session || midiMessages.isEmpty()) return;
+        const auto arrival = Time::currentTimeMillis();
         for (const MidiMessageMetadata metadata : midiMessages)
-        {
-            auto editor = (ShowMIDIPluginAudioProcessorEditor*)getActiveEditor();
-            if (editor != nullptr)
-            {
-                editor->handleIncomingMidiMessage(metadata.getMessage());
-            }
-        }
+            displayQueue_.push(session, metadata.data, metadata.numBytes,
+                               metadata.samplePosition, arrival);
     }
     
     bool ShowMIDIPluginAudioProcessor::hasEditor() const
@@ -106,29 +119,77 @@ namespace showmidi
     
     AudioProcessorEditor* ShowMIDIPluginAudioProcessor::createEditor()
     {
+        // A host may have restored state on a worker immediately before opening.
+        handleAsyncUpdate();
         return new ShowMIDIPluginAudioProcessorEditor(this);
     }
     
-    void ShowMIDIPluginAudioProcessor::getStateInformation(MemoryBlock& destData)
+    void ShowMIDIPluginAudioProcessor::cacheState()
     {
         settings_.storeTheme();
-        
-        auto& state = settings_.getValueTree();
-        if (auto xml_state = state.createXml())
-        {
-            copyXmlToBinary(*xml_state, destData);
-        }
+        MemoryBlock state;
+        if (auto xml = settings_.getValueTree().createXml())
+            copyXmlToBinary(*xml, state);
+        const ScopedLock lock(stateLock_);
+        cachedState_ = std::move(state);
     }
-    
+
+    void ShowMIDIPluginAudioProcessor::notifySettingsChanged()
+    {
+        jassert(MessageManager::getInstance()->isThisTheMessageThread());
+        cacheState();
+        sendChangeMessage();
+    }
+
+    void ShowMIDIPluginAudioProcessor::getStateInformation(MemoryBlock& destData)
+    {
+        // Include direct message-thread edits, including a picker preview.
+        auto* messages = MessageManager::getInstanceWithoutCreating();
+        if (messages && messages->isThisTheMessageThread()) cacheState();
+        const ScopedLock lock(stateLock_);
+        destData = pendingState_.getSize() ? pendingState_ : cachedState_;
+    }
+
     void ShowMIDIPluginAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
-        if (auto xml_state = getXmlFromBinary(data, sizeInBytes))
+        if (!data || sizeInBytes <= 0) return;
+        const auto xml = getXmlFromBinary(data, sizeInBytes);
+        if (!xml || !xml->hasTagName(ProjectInfo::projectName)) return;
         {
-            auto state = ValueTree::fromXml(*xml_state);
-            settings_.copyValueTree(state);
+            const ScopedLock lock(stateLock_);
+            pendingState_.replaceAll(data, static_cast<size_t>(sizeInBytes));
+            ++pendingGeneration_;
         }
+        auto* messages = MessageManager::getInstanceWithoutCreating();
+        if (messages && messages->isThisTheMessageThread())
+            handleAsyncUpdate();
+        else
+            triggerAsyncUpdate();
     }
-    
+
+    void ShowMIDIPluginAudioProcessor::handleAsyncUpdate()
+    {
+        MemoryBlock state;
+        std::uint64_t generation;
+        {
+            const ScopedLock lock(stateLock_);
+            if (!pendingState_.getSize()) return;
+            state = pendingState_;
+            generation = pendingGeneration_;
+        }
+        if (auto xml = getXmlFromBinary(state.getData(), static_cast<int>(state.getSize())))
+        {
+            auto tree = ValueTree::fromXml(*xml);
+            if (tree.isValid() && tree.hasType(settings_.getValueTree().getType()))
+            {
+                settings_.copyValueTree(tree);
+                notifySettingsChanged();
+            }
+        }
+        const ScopedLock lock(stateLock_);
+        if (generation == pendingGeneration_) pendingState_.reset();
+    }
+
     PluginSettings& ShowMIDIPluginAudioProcessor::getSettings()
     {
         return settings_;

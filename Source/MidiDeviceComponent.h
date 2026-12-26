@@ -24,10 +24,12 @@
 
 namespace showmidi
 {
+    class MidiDisplayQueue;
     class MidiDeviceComponent : public Component, public FileDragAndDropTarget
     {
     public:
         MidiDeviceComponent(SettingsManager*, const String&);
+        MidiDeviceComponent(SettingsManager*, const String&, MidiDisplayQueue*);
         MidiDeviceComponent(SettingsManager*, const MidiDeviceInfo&);
         ~MidiDeviceComponent() override;
         
@@ -40,6 +42,7 @@ namespace showmidi
         void setPaused(bool);
         void resetChannelData();
 
+        // Synchronous message-thread injection only. Hardware uses the queue.
         void handleIncomingMidiMessage(const MidiMessage&);
         
         bool isInterestedInFileDrag(const StringArray&) override;

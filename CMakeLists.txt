@@ -97,8 +97,19 @@ else () # Linux
     set(JUCER_GENERATOR "LinuxMakefile")
 endif ()
 
+# Opt-in workaround for the JUCE 7 window snapshot API on newer Apple SDKs.
+option(SHOWMIDI_JUCE7_SDK_COMPAT "Use AppKit for JUCE 7 window snapshots on macOS SDK 15+" OFF)
+if(SHOWMIDI_JUCE7_SDK_COMPAT)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Juce7SdkCompatibility.cmake")
+endif()
+
 # Add JUCE framework
 add_subdirectory(${PATH_TO_JUCE} JUCE)
+if(SHOWMIDI_JUCE7_SDK_COMPAT)
+    set(ENV{CXXFLAGS} "${_saved_cxxflags}")
+    set_property(SOURCE "${PATH_TO_JUCE}/modules/juce_gui_basics/juce_gui_basics.mm"
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${SHOWMIDI_JUCE_COMPAT_HEADER}")
+endif()
 
 # Add ShowMIDI plugin target
 juce_add_plugin(ShowMIDI
@@ -110,13 +121,16 @@ juce_add_plugin(ShowMIDI
     BUNDLE_ID com.uwyn.showmidi
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
+    NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT TRUE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES "Fx" "Tools"
     AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
 )
+
+# Match the Projucer app entry point and open the per-device monitor.
+target_compile_definitions(ShowMIDI_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
 # Generate JUCE header
 juce_generate_juce_header(ShowMIDI)
@@ -187,16 +201,31 @@ target_compile_definitions(ShowMIDI PUBLIC
 )
 
 # Compiler warnings (ShowMIDI sources only, not JUCE)
-target_compile_options(ShowMIDI PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>
-)
-
-# Enable warnings-as-errors in CI (Code Quality job sets this variable)
+# Apply diagnostic policy only to project translation units. JUCE adds its
+# own module sources to the same target, so target-wide -Werror is too broad.
+set(_strict_default OFF)
 if(DEFINED ENV{SHOWMIDI_WERROR})
-    target_compile_options(ShowMIDI PRIVATE
-        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror>
-    )
+    set(_strict_default "$ENV{SHOWMIDI_WERROR}")
 endif()
+option(SHOWMIDI_WERROR "Fail on first-party Release warnings" ${_strict_default})
+if(SHOWMIDI_WERROR AND CMAKE_GENERATOR STREQUAL "Xcode")
+    message(FATAL_ERROR "Use Ninja for strict Release checks. Xcode does not support per-source configuration expressions.")
+endif()
+foreach(source IN LISTS SOURCE_FILES)
+    if(source MATCHES "[.]cpp$")
+        if(MSVC)
+            set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS /W4)
+            if(SHOWMIDI_WERROR)
+                set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:/WX>")
+            endif()
+        elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+            set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS -Wall -Wextra)
+            if(SHOWMIDI_WERROR)
+                set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-Werror>")
+            endif()
+        endif()
+    endif()
+endforeach()
 
 # Conditionally build CLAP plugin format (only if clap-juce-extensions available)
 if(BUILD_CLAP)
@@ -219,3 +248,42 @@ if(BUILD_CLAP)
     )
 endif()
 
+option(SHOWMIDI_NATIVE_TESTS "Build local JUCE editor and MIDI regression probes" OFF)
+if(SHOWMIDI_NATIVE_TESTS)
+    enable_testing()
+    find_package(Threads REQUIRED)
+    foreach(probe IN ITEMS DeviceLayoutCheck GraphHistory MidiDisplayQueue)
+        add_executable(ShowMIDI${probe} tests/${probe}.cpp)
+        target_link_libraries(ShowMIDI${probe} PRIVATE Threads::Threads)
+        add_test(NAME ${probe} COMMAND ShowMIDI${probe})
+    endforeach()
+
+    function(showmidi_native_probe probe)
+        add_executable(ShowMIDI${probe} tests/${probe}.cpp)
+        target_include_directories(ShowMIDI${probe} PRIVATE Source "$<TARGET_PROPERTY:ShowMIDI,INCLUDE_DIRECTORIES>")
+        target_compile_definitions(ShowMIDI${probe} PRIVATE "$<TARGET_PROPERTY:ShowMIDI,COMPILE_DEFINITIONS>")
+        target_link_libraries(ShowMIDI${probe} PRIVATE ShowMIDI)
+    endfunction()
+    showmidi_native_probe(Native)
+    showmidi_native_probe(ThemeRegression)
+    showmidi_native_probe(DisplayRegression)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        showmidi_native_probe(CoreMidiReconnect)
+    endif()
+    showmidi_native_probe(DeviceStateReplay)
+    add_test(NAME DeviceStateReplay COMMAND ShowMIDIDeviceStateReplay)
+    # The replay tests use assert even in the Release verification build.
+    foreach(probe IN ITEMS DeviceLayoutCheck GraphHistory MidiDisplayQueue DeviceStateReplay)
+        if(MSVC)
+            target_compile_options(ShowMIDI${probe} PRIVATE /UNDEBUG)
+        else()
+            target_compile_options(ShowMIDI${probe} PRIVATE -UNDEBUG)
+        endif()
+    endforeach()
+    if(SHOWMIDI_JUCE7_SDK_COMPAT)
+        add_executable(ShowMIDIWindowSnapshot tests/JuceWindowSnapshot.cpp)
+        target_include_directories(ShowMIDIWindowSnapshot PRIVATE "$<TARGET_PROPERTY:ShowMIDI,INCLUDE_DIRECTORIES>")
+        target_compile_definitions(ShowMIDIWindowSnapshot PRIVATE "$<TARGET_PROPERTY:ShowMIDI,COMPILE_DEFINITIONS>")
+        target_link_libraries(ShowMIDIWindowSnapshot PRIVATE ShowMIDI)
+    endif()
+endif()

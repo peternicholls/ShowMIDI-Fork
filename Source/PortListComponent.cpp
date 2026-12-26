@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "MidiInputList.h"
 #include "PortListComponent.h"
 
 #include "AboutComponent.h"
@@ -42,11 +43,11 @@ namespace showmidi
             owner_->removeMouseListener(this);
         }
         
-        inline static const int X_VISIBILITY = sm::scaled(sm::layout::PORTLIST_X_VISIBILITY);
-        inline static const int Y_VISIBILITY = sm::scaled(sm::layout::PORTLIST_Y_VISIBILITY);
-        inline static const int X_PORT = sm::scaled(sm::layout::PORTLIST_X_PORT);
-        inline static const int PORT_RIGHT_MARGIN = sm::scaled(sm::layout::PORTLIST_PORT_RIGHT_MARGIN);
-        inline static const int PORT_Y_SPACING = sm::scaled(sm::layout::PORTLIST_PORT_Y_SPACING);
+        const int X_VISIBILITY = sm::scaled(sm::layout::PORTLIST_X_VISIBILITY);
+        const int Y_VISIBILITY = sm::scaled(sm::layout::PORTLIST_Y_VISIBILITY);
+        const int X_PORT = sm::scaled(sm::layout::PORTLIST_X_PORT);
+        const int PORT_RIGHT_MARGIN = sm::scaled(sm::layout::PORTLIST_PORT_RIGHT_MARGIN);
+        const int PORT_Y_SPACING = sm::scaled(sm::layout::PORTLIST_PORT_Y_SPACING);
         
         void paint(Graphics& g)
         {
@@ -61,7 +62,8 @@ namespace showmidi
             
             int y_offset = 0;
             
-            auto devices = MidiInput::getAvailableDevices();
+            Array<MidiDeviceInfo> devices;
+            if (!readMidiInputs(devices)) return;
             
             MidiDeviceInfoComparator comparator;
             devices.sort(comparator);

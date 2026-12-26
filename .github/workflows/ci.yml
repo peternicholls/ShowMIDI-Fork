@@ -164,6 +164,16 @@ jobs:
             build/**/*.vst3
             build/**/*.component
 
+      - name: Build and check Debug Standalone
+        run: python3 scripts/desktop_build.py
+
+      - name: Upload macOS Debug Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShowMIDI-macOS-Debug
+          path: build/desktop-*-Debug/ShowMIDI-macOS-Debug.tar.gz
+          if-no-files-found: error
+
   build-windows:
     name: Build (Windows)
     needs: code-quality  # Only run builds if code quality checks pass (fail-fast)
@@ -209,6 +219,16 @@ jobs:
             Builds/VisualStudio2022/x64/Release/**/*.exe
             Builds/VisualStudio2022/x64/Release/**/*.vst3
             build_clap/ShowMIDI_artefacts/Release/*.clap
+
+      - name: Build and check Debug Standalone
+        run: python scripts/desktop_build.py
+
+      - name: Upload Windows Debug Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShowMIDI-Windows-Debug
+          path: build/desktop-*-Debug/ShowMIDI-Windows-Debug.tar.gz
+          if-no-files-found: error
 
   build-linux:
     name: Build (Linux)
@@ -260,6 +280,16 @@ jobs:
           path: |
             build/ShowMIDI_artefacts/Release/**/*
             build_clap/ShowMIDI_artefacts/Release/*.clap
+
+      - name: Build and check Debug Standalone
+        run: python3 scripts/desktop_build.py
+
+      - name: Upload Linux Debug Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShowMIDI-Linux-Debug
+          path: build/desktop-*-Debug/ShowMIDI-Linux-Debug.tar.gz
+          if-no-files-found: error
 
   build-ios:
     name: Build (iOS AUv3)

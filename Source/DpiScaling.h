@@ -4,44 +4,40 @@
 //
 
 #pragma once
-/**
- Scaling helpers for DPI‑aware UI code in ShowMIDI.
- 
- All numbers in your component code should be *logical* units
- (the size you would design for at 100 % / 96 dpi).  Wrap them
- with `sm::scaled()` so the helper multiplies them by the
- current monitor’s scale‑factor at run‑time.
- 
- g.setFont (sm::scaled (14.0f));
- constexpr int knobDiameter = sm::scaled (32);
- 
- If you need the raw scale for manual maths you can call
- `sm::dpiScale()` directly.
- 
- The helpers are header‑only and incur zero overhead once the
- compiler inlines them.
+/** Layout helpers for JUCE component coordinates.
+
+ Desktop JUCE components and Graphics already use logical coordinates.
+ The peer applies the display scale when rasterising. Multiplying layout
+ dimensions by the primary display scale would apply it twice and would
+ give the wrong size when a window moves to another display.
+
+ Mobile keeps the existing scale policy until its layout is verified.
  */
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "LayoutConstants.h"
 
 namespace sm
 {
-    /** Returns the scale factor of the main display (e.g. 1.0, 1.5, 2.0). */
+    /** Scale for layout values in JUCE component coordinates. */
     inline float dpiScale() noexcept
     {
+       #if JUCE_IOS || JUCE_ANDROID
         auto& displays = juce::Desktop::getInstance().getDisplays();
         if (auto* pd = displays.getPrimaryDisplay())
             return pd->scale;
-        
+       #endif
         return 1.0f;
     }
 
-    /** Overload that asks JUCE for the scale factor of the component’s
-     current screen.  Use this if your window can span monitors
-     of different DPI or moves between them. */
+    /** Component coordinates already include JUCE's desktop transforms. */
     inline float dpiScale (const juce::Component& c) noexcept
     {
+       #if JUCE_IOS || JUCE_ANDROID
         return c.getApproximateScaleFactorForComponent (&c);
+       #else
+        (void) c;
+        return 1.0f;
+       #endif
     }
 
     /** Scale any arithmetic value (int, float, double, etc.). */
@@ -51,7 +47,7 @@ namespace sm
         return static_cast<Numeric> (value * dpiScale());
     }
 
-    /** Scale a value relative to a particular component’s monitor. */
+    /** Scale a value in the component’s coordinate space. */
     template <typename Numeric>
     inline Numeric scaled (Numeric value, const juce::Component& c) noexcept
     {
