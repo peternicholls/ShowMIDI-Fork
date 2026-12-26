@@ -1,0 +1,34 @@
+# macOS AU host verification
+
+The AU was tested on macOS arm64 with Apple AU Validation Tool 1.10.0 and a
+Cocoa host using the Audio Unit v2 API. The original candidate was
+`c9300db`, built with JUCE 8.0.10 and locally ad-hoc signed after staging.
+The host creates actual AU instances and Cocoa views, renders MIDI on a
+concurrent thread, and checks the MIDI output callback byte for byte.
+
+From the repository root, with a built AU bundle and Xcode command-line tools
+
+```sh
+python3 tests/run_au_host.py /absolute/path/to/ShowMIDI.component
+```
+
+The script stages a uniquely named temporary component in the user's
+Audio Units folder and removes it on exit. It runs `auval -v aumi shmi Uwyn
+-r 3 -stress 10` and compiles and runs [AUHost.mm](../../tests/AUHost.mm).
+Use an environment without another registered AU with the same component
+IDs. The script does not install a distribution build. The registration
+service may take longer than the 12 second delay on some machines.
+
+On the original candidate, auval returned 0 for three validations, including
+Cocoa UI and host callback checks. The host completed 100 editor cycles,
+5,859 render blocks and 5,859 output packets with zero mismatches. The
+hosted test uses generated CC 74, channel 1, value 80. A purpose-built host
+does not establish DAW-specific behaviour, physical device delivery or
+release signing.
+
+[VirtualController.swift](../../tests/VirtualController.swift) creates a
+temporary CoreMIDI source and sends CC 74 values for 60 seconds, then
+disposes it. Compile with `swiftc tests/VirtualController.swift -o
+/tmp/showmidi-virtual-controller`. MIDI is broadcast from the new source,
+so use an isolated test environment and select a software instrument
+track without external MIDI routing.
