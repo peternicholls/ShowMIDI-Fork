@@ -97,8 +97,19 @@ else () # Linux
     set(JUCER_GENERATOR "LinuxMakefile")
 endif ()
 
+# Opt-in workaround for the JUCE 7 window snapshot API on newer Apple SDKs.
+option(SHOWMIDI_JUCE7_SDK_COMPAT "Use AppKit for JUCE 7 window snapshots on macOS SDK 15+" OFF)
+if(SHOWMIDI_JUCE7_SDK_COMPAT)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Juce7SdkCompatibility.cmake")
+endif()
+
 # Add JUCE framework
 add_subdirectory(${PATH_TO_JUCE} JUCE)
+if(SHOWMIDI_JUCE7_SDK_COMPAT)
+    set(ENV{CXXFLAGS} "${_saved_cxxflags}")
+    set_property(SOURCE "${PATH_TO_JUCE}/modules/juce_gui_basics/juce_gui_basics.mm"
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${SHOWMIDI_JUCE_COMPAT_HEADER}")
+endif()
 
 # Add ShowMIDI plugin target
 juce_add_plugin(ShowMIDI
@@ -269,4 +280,10 @@ if(SHOWMIDI_NATIVE_TESTS)
             target_compile_options(ShowMIDI${probe} PRIVATE -UNDEBUG)
         endif()
     endforeach()
+    if(SHOWMIDI_JUCE7_SDK_COMPAT)
+        add_executable(ShowMIDIWindowSnapshot tests/JuceWindowSnapshot.cpp)
+        target_include_directories(ShowMIDIWindowSnapshot PRIVATE "$<TARGET_PROPERTY:ShowMIDI,INCLUDE_DIRECTORIES>")
+        target_compile_definitions(ShowMIDIWindowSnapshot PRIVATE "$<TARGET_PROPERTY:ShowMIDI,COMPILE_DEFINITIONS>")
+        target_link_libraries(ShowMIDIWindowSnapshot PRIVATE ShowMIDI)
+    endif()
 endif()
