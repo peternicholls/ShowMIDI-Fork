@@ -1,156 +1,109 @@
-# ShowMIDI - Development Fork
+# ShowMIDI — independent development fork
 
-<p><img align="right" src="https://github.com/user-attachments/assets/ad3e7647-c768-4817-a8bf-6fa65707389f" width="160px" /><br /></p>
+<img align="right" src="Design/icon.png" width="120" alt="ShowMIDI icon" />
 
-ShowMIDI is a multi-platform GUI application to effortlessly visualize MIDI activity.
+ShowMIDI is a real-time MIDI monitor built with [JUCE](https://juce.com/). It groups activity by device and channel so you can see which notes are held, how a controller is moving and what your instrument is sending. Use it as a standalone application or as a MIDI effect in a compatible host.
 
-All the heavy lifting is done by the wonderful JUCE library.
+## Fork status
 
-This is a development fork of the original ShowMIDI project. The original project website is https://github.com/gbevin/ShowMIDI
+[Peter Nicholls](https://github.com/peternicholls) maintains this fork independently of [Geert Bevin’s original ShowMIDI](https://github.com/gbevin/ShowMIDI). Both projects have continued to evolve since they branched. Work here focuses on keeping the display responsive during dense MIDI traffic, making the interface consistent across monitors and improving desktop builds. Changes are tracked and tested in this repository, so fixes and release dates can differ from upstream.
 
-<p style="clear: both;"><img src="https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Design/showmidi-1.0.0-line.png" style="width: 640px" /></p>
-<p><img src="https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Design/showmidi-1.0.0-graph.png" style="width: 640px" /></p>
+**Start with [`develop`](https://github.com/peternicholls/ShowMIDI-Fork/tree/develop) for the latest integrated work.** GitHub opens `main` by default. [PR #40](https://github.com/peternicholls/ShowMIDI-Fork/pull/40) integrated the desktop, MIDI and rendering changes described below into `develop`. See the [development tracker](https://github.com/peternicholls/ShowMIDI-Fork/issues/39) for open checks and the [fork’s issue list](https://github.com/peternicholls/ShowMIDI-Fork/issues) to report problems with this version.
 
-## Original Project Community
+### What has changed in the fork
 
-Join the Forums: https://forum.uwyn.com
+- **Desktop layout** now uses JUCE’s logical coordinates so the display scales once when a window moves between monitors. Narrow views stack controllers below notes and wrap SysEx bytes.
+- **MIDI monitoring** uses a bounded queue to separate incoming events from drawing. Closing an editor detaches its display while the processor continues passing MIDI through. If the queue fills, the display resets to avoid leaving stale notes on screen. See [MIDI threading and overload behaviour](https://github.com/peternicholls/ShowMIDI-Fork/blob/develop/docs/midi-threading.md).
+- **Graphs** keep up to 512 samples per history, using the latest value in each 50 ms interval. Very short peaks can be combined. Reset releases the history storage.
+- **Themes** refresh open editors, combine rapid colour previews and preserve the previous theme when an import fails validation.
+- **macOS** has fixes for disappearing CoreMIDI sources and Audio Unit channel reporting, plus an opt-in build path for the pinned JUCE 7.0.12 dependency on newer SDKs.
 
-Chat on Discord: https://discord.gg/TgsCnwqWTf
+## Downloads and verification
 
-## Documentation
+This fork has no published GitHub releases yet. Check [fork releases](https://github.com/peternicholls/ShowMIDI-Fork/releases) for future builds or [build from source](#build-from-source). For the original project’s binaries, use [upstream releases](https://github.com/gbevin/ShowMIDI/releases).
 
-- **[Changelog](CHANGELOG.md)** - Version history and release notes
-- **[Contributing Guide](CONTRIBUTING.md)** - How to contribute to ShowMIDI
-- **[Statistics Dashboard](STATISTICS.md)** - Download statistics and metrics
+The following results cover the [local verification for PR #40](https://github.com/peternicholls/ShowMIDI-Fork/blob/develop/docs/native/README.md). Development builds have not been cleared for distribution.
 
-## Purpose
+| Platform | Verified locally | Still open |
+| --- | --- | --- |
+| macOS arm64 | Debug and strict Release builds, mixed 1×/2× displays, virtual MIDI reconnects, AU validation and MIDI pass-through in a Cocoa test host | Logic Pro loaded the effect, but the editor showed no channel activity during playback. Track input, physical MIDI traffic, VST3 runtime and distribution signing remain unverified. |
+| Linux arm64 | Debug and strict Release builds, Standalone launch under Xvfb, rendering, theme and memory checks | Physical HiDPI displays, ALSA MIDI input, plug-in hosting and occasional slow frames |
+| Windows x64 | VS2022 build instructions are available | Builds, runtime and DPI checks need a working Windows environment |
 
-This application fills a void in the available MIDI monitoring solutions.
+## Using ShowMIDI
 
-Instead of wading through logs of MIDI messages to correlate relevant ones and identify what is happening, ShowMIDI visualizes the current activity and hides what you don't care about anymore. It focuses on what is relevant in the now.
+Open the standalone application to see connected MIDI inputs in columns. Expand the left panel to show or hide individual devices. Hold **Alt** or **Option** while clicking a device’s icon or name to toggle all the others.
 
-This animation shows the difference between a traditional MIDI monitor on the left and ShowMIDI on the right:
+Newly active channels appear at the top of their device column. They keep their positions while visible. Switch between horizontal bars for current values and scrolling graphs for recent changes.
 
-<p><img src="https://uwyn.com/images/showmidi-animation-small.gif" width="640" /></p>
+| Key | Action |
+| --- | --- |
+| **Space** | Pause or resume the display. Incoming MIDI continues while paused. |
+| **V** | Switch between bars and graphs. |
+| **Delete** or **Backspace** | Clear displayed activity and history. |
 
-ShowMIDI displays:
+In a DAW, insert ShowMIDI as a MIDI effect on the track you want to inspect. The host and plug-in format determine which messages reach the monitor.
 
-* MIDI Devices
-* MIDI Channels (CH)
-* Note On with Velocity (ON)
-* Note Off with Velocity (OFF)
-* Control Change (CC)
-* Hi-Res 14-bit Control Change (HRCC)
-* Pitch Bend Change (PB)
-* Program Change (PRGM)
-* Channel Pressure (CP)
-* Polyphonic Key Pressure (PP)
-* Registered Parameter Number (RPN)
-* Non-Registered Parameter Number (NRPN)
-* MPE Configuration (MPE MGR, MPE LZ, MPE UZ)
-* Timing Clock as BPM (CLOCK BPM)
-* Clock Start (START)
-* Clock Continue (CONT)
-* Clock Stop (STOP)
-* System Exclusive (SYSEX)
+### Messages and indicators
 
-## Video introduction
+| Group | Display |
+| --- | --- |
+| Notes and expression | Note on/off with velocity (ON/OFF), channel pressure (CP), polyphonic key pressure (PP), pitch bend (PB) |
+| Controllers and programs | Control change (CC), high-resolution 14-bit control change (HRCC), program change (PRGM) |
+| Parameters and zones | Registered and non-registered parameters (RPN/NRPN), MPE manager and lower/upper zones |
+| Timing and system | Clock tempo (BPM), start, continue, stop and system exclusive (SysEx) |
 
-Here's a tutorial video that shows you a quick overview of why ShowMIDI was created:
+### Display examples
 
-<a href="https://uwyn.com/showmidi-tutorial" target="_blank"><img src="https://uwyn.com/showmidi-tutorial.jpg" alt="Tutorial Video" width="640" border="0" /></a>
+These original ShowMIDI examples illustrate the two display modes. See the fork’s [current desktop captures](https://github.com/peternicholls/ShowMIDI-Fork/blob/develop/docs/native/dpi.md) for the revised layout.
 
-## Download
+<img src="Design/showmidi-1.0.0-line.png" alt="ShowMIDI showing current MIDI values as horizontal bars" width="640" />
 
-You can download pre-built binaries from the release section: 
-https://github.com/peternicholls/ShowMIDI-Fork/releases
-
-Since ShowMIDI is free and open-source, you can also easily build it yourself. Just take a look into the Builds directory when you download the sources.
-
-For the official stable releases, visit the original project at https://github.com/gbevin/ShowMIDI/releases
-
-If you're using the macOS Homebrew package manager, you can install the official version with:
-```
-brew install gbevin/tools/showmidi
-```
-
-## Usage
-
-To use it, simply double-click the application to launch it.
-
-All connected MIDI devices will automatically be shown in columns. By expanding the left side panel, individual devices can be shown or hidden. Holding the `alt` or `option` key while clicking on a device's icon or name will toggle all other devices.
-
-When an incoming message first appears on a MIDI channel, that channel will appear at the top of the MIDI device column. For as long as a channel is displayed, it will keep its order in the device column.
-
-To pause the MIDI data stream, press the `spacebar`, to un-pause, press it again.
-
-The data can either be visualized as horizontal lines or as scrolling graphs. Toggling the visualization icon allows you to switch this is realtime, pressing the `v` key allows you to do that from the keyboard.
-
-To quickly clear the displayed data, press the reset button or the `delete`/`backspace` key on your keyboard. 
-
-The plugin versions can be used in any DAW that supports MIDI effect plugins. Some plugin formats, like VST3, might filter out certain MIDI messages and not present a fully accurate view.
+<img src="Design/showmidi-1.0.0-graph.png" alt="ShowMIDI showing MIDI values over time as scrolling graphs" width="640" />
 
 ## Themes
 
-ShowMIDI ships with a handful of themes, more will be added in the future.
+Edit and save colours in the application or import a theme from the [included SVG files](Themes/). When downloading from GitHub, save the raw SVG file.
 
-You can edit, create and save them yourself in the application. Feel free to submit your themes.
+![bstation theme](Themes/bstation.svg)
+![classic light theme](Themes/classic%20light.svg)
+![darcula theme](Themes/darcula.svg)
+![dark theme](Themes/dark.svg)
+![disco theme](Themes/disco.svg)
+![light theme](Themes/light.svg)
+![mouha theme](Themes/mouha.svg)
 
-You can find the included themes [in the original repository](https://github.com/gbevin/ShowMIDI/tree/main/Themes), please make sure to download the raw SVG files, otherwise the download might not contain the proper data.
+## Build from source
 
-![](https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Themes/bstation.svg)
-![](https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Themes/classic%20light.svg)
-![](https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Themes/darcula.svg)
-![](https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Themes/dark.svg)
-![](https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Themes/disco.svg)
-![](https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Themes/light.svg)
-![](https://raw.githubusercontent.com/gbevin/ShowMIDI/main/Themes/mouha.svg)
+Clone the development branch with its dependencies.
 
-## Credits
-
-ShowMIDI was created by Geert Bevin: https://uwyn.com
-
-The UI design was done by Stephen Petoniak: https://spetoniak.com
-
-This fork is maintained by Peter Nicholls: https://github.com/peternicholls
-
-## Building from Source on Linux
-
-ShowMIDI relies on Git submodules for compilation of external dependencies.
-
-After cloning the repository, make sure to update and initialize all the Git submodules:
-
-```
-git submodule update --init --recursive
+```sh
+git clone --branch develop --recurse-submodules https://github.com/peternicholls/ShowMIDI-Fork.git
+cd ShowMIDI-Fork
 ```
 
-To build ShowMIDI on Linux you need a minimal set of packages installed beforehand, on Ubuntu this can be done with:
+For an existing checkout, switch to your development branch and run `git submodule update --init --recursive`. See [desktop build instructions](https://github.com/peternicholls/ShowMIDI-Fork/blob/develop/docs/desktop-builds.md) for platform dependencies, Debug archives and strict Release checks.
 
-```
-sudo apt install build-essential pkg-config libasound2-dev \
-  libfreetype6-dev libx11-dev libxrandr-dev \
-  libxinerama-dev libxcursor-dev
-```
+On Linux, after installing the listed dependencies, build the Debug standalone application and VST3 plug-in with CMake.
 
-You'll also need to find a version of the VST2 SDK and put it in a location that the compiler can find.
-Searching online for `vst2.x/aeffect.h` should give you some options for download.
-Sadly it's not allowed to distribute this SDK, so it has not been included.
-The folder of the VST2 SDK should be placed at `libs/vst2` in the source repository.
-
-After that, go to the `LinuxMakefile` directory
-
-```
-cd Builds/LinuxMakefile
+```sh
+python3 scripts/desktop_build.py
+cmake --build build/desktop-Linux-Debug --target ShowMIDI_VST3
+./build/desktop-Linux-Debug/ShowMIDI_artefacts/Debug/Standalone/ShowMIDI
 ```
 
-and build the binary by typing `make`
+On macOS SDK 27, follow the [JUCE 7 compatibility instructions](https://github.com/peternicholls/ShowMIDI-Fork/blob/develop/docs/native/sdk.md) before configuring. The adapter is opt-in. The local Xcode 27 Debug build used a 12.0 deployment target. The project default remains 11.7.
 
-```
-make CONFIG=Release
-```
+## Contributing and project history
 
-The resulting binary will be in the `Build/LinuxMakefile/build` directory and can be moved anywhere appropriate on your system, for instance into `/usr/local/bin`:
+Read the [contributing guide](CONTRIBUTING.md) and open feature pull requests against `develop`. Include the platform, build revision and steps to reproduce any issue.
 
-```
-sudo mv build/ShowMIDI /usr/local/bin
-```
+- [Changelog](CHANGELOG.md)
+- [Statistics dashboard](STATISTICS.md)
+- [GNU General Public License](COPYING.md)
+
+## Original project and credits
+
+[Geert Bevin](https://uwyn.com) created ShowMIDI and [Stephen Petoniak](https://spetoniak.com) designed its interface. [Peter Nicholls](https://github.com/peternicholls) maintains this fork.
+
+Explore the original project’s [video introduction](https://uwyn.com/showmidi-tutorial), [animated comparison with a traditional MIDI monitor](https://uwyn.com/images/showmidi-animation-small.gif), [forum](https://forum.uwyn.com) and [Discord community](https://discord.gg/TgsCnwqWTf).
