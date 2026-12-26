@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "MidiInputList.h"
 #include "PortListComponent.h"
 
 #include "AboutComponent.h"
@@ -61,7 +62,8 @@ namespace showmidi
             
             int y_offset = 0;
             
-            auto devices = MidiInput::getAvailableDevices();
+            Array<MidiDeviceInfo> devices;
+            if (!readMidiInputs(devices)) return;
             
             MidiDeviceInfoComparator comparator;
             devices.sort(comparator);

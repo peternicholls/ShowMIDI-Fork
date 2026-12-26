@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "MidiInputList.h"
 #include "StandaloneDevicesComponent.h"
 
 #include "MidiDeviceComponent.h"
@@ -25,7 +26,7 @@
 
 namespace showmidi
 {
-struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevicesListener
+struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevicesListener, private AsyncUpdater
 {
     static constexpr int MIN_MIDI_DEVICES_AUTO_SHOWN = 1;
     static constexpr int MAX_MIDI_DEVICES_AUTO_SHOWN = 6;
@@ -53,6 +54,7 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
     
     ~Pimpl()
     {
+        cancelPendingUpdate();
         SMApp.getMidiDevicesListeners().remove(this);
         
         stopTimer(RenderDevices);
@@ -177,7 +179,8 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
         
         ScopedLock g(midiDevicesLock_);
         
-        auto devices = MidiInput::getAvailableDevices();
+        Array<MidiDeviceInfo> devices;
+        if (!readMidiInputs(devices)) return;
         
         MidiDeviceInfoComparator comparator;
         devices.sort(comparator);
@@ -252,22 +255,20 @@ struct StandaloneDevicesComponent::Pimpl : public MultiTimer, public MidiDevices
                 }
             }
             
-            updateWindowSize();
+            triggerAsyncUpdate();
         }
     }
     
-    void updateWindowSize()
+    void handleAsyncUpdate() override
     {
-        MessageManager::callAsync([this] () {
-            // resize the window in order to display the MIDI devices
-            auto devices_width = (getStandardWidth() +
-                                  showmidi::layout::MIDI_DEVICE_SPACING) * std::max(MIN_MIDI_DEVICES_AUTO_SHOWN,
-                                                                         std::min(MAX_MIDI_DEVICES_AUTO_SHOWN,
-                                                                                  midiDevices_.size())) + showmidi::layout::MIDI_DEVICE_SPACING;
-            SMApp.setWindowWidthForMainLayout(devices_width + showmidi::layout::SCROLLBAR_THICKNESS);
-        });
+        // resize the window in order to display the MIDI devices
+        auto devices_width = (getStandardWidth() +
+                              showmidi::layout::MIDI_DEVICE_SPACING) * std::max(MIN_MIDI_DEVICES_AUTO_SHOWN,
+                                                                     std::min(MAX_MIDI_DEVICES_AUTO_SHOWN,
+                                                                              midiDevices_.size())) + showmidi::layout::MIDI_DEVICE_SPACING;
+        SMApp.setWindowWidthForMainLayout(devices_width + showmidi::layout::SCROLLBAR_THICKNESS);
     }
-    
+
     // Helper to get standard width without direct sm:: dependency
     int getStandardWidth() const
     {
