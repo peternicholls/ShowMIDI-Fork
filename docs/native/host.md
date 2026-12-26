@@ -44,3 +44,16 @@ delivery to the Logic track was not independently established, so live
 display and DAW pass-through remain unverified. The test projects were
 discarded and the temporary AU registration and MIDI source removed.
 No physical MIDI device was tested.
+
+## Integrated AU verification at `307459c`
+
+The pinned JUCE 7 AU initially failed auval's default-format check. Its wrapper creates a stereo output bus for timing but reported channel capabilities from a processor with no buses. ShowMIDI now declares a silent stereo timing output only when loaded as a JUCE 7 macOS AU. The MIDI buffer remains unchanged. JUCE 8 handles this in its wrapper.
+
+Run the script above with `--captures /tmp/new-showmidi-captures` using a new output directory per build. It compares the first view before transmission and after 500 ms of CC input, then continues teardown under load. The test checks a nonempty pixel change. Inspect the [idle](au/idle.png) and [active](au/cc74.png) captures for CH 1, CC 74 and value 80. These are the AU view in a 500 × 700 test window, not Logic screenshots.
+
+| Release AU | auval passes | Editor cycles | Render blocks / output packets | Mismatches |
+|---|---|---|---|---|
+| Pinned JUCE 7 with SDK adapter | 3/3 | 100 | 6,276 / 6,276 | 0 |
+| JUCE 8 override | 3/3 | 100 | 8,170 / 8,170 | 0 |
+
+Both first-view comparisons changed under input. Temporary registrations were removed. The earlier Logic experiment used the JUCE 8 override. Confirm track input independently and compare downstream events in a DAW before accepting DAW delivery.

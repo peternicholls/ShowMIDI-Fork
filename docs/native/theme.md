@@ -36,3 +36,7 @@ Three change notifications were observed per run. The test verifies editor
 snapshot colours and notification delivery in a native message loop. It does
 not exercise an actual host window or physical colour picker. Windows and
 host-specific restore behaviour remain unverified.
+
+## Integrated repeats
+
+The real message-loop test also passed with the pinned JUCE 7 macOS adapter at multipliers 1 and 0.625, macOS JUCE 8 Debug and Release, and Debian Xvfb at multipliers 1 and 2. Each printed three notifications. The editor bounds remained constant with desktop logical layout. The two open editors are for theme observation. Only one editor at a time consumes processor MIDI. Host restoration here is a worker calling the processor API, independent of the Logic experiment.

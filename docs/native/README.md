@@ -1,5 +1,43 @@
 # Native desktop verification, 26 December 2026
 
+## Integrated follow-up
+
+Product revision `307459c5b5cc6183c4b20a3641f75780faea1a29` on `feature/td-native-verification`, continuing from `c9300db`. The historical report below describes an older layout and the earlier SDK workaround. No change to the dependency pin, minimum deployment version, release scripts or hosted workflows.
+
+| Platform | Compilation | Runtime evidence |
+|---|---|---|
+| macOS arm64, pinned JUCE 7.0.12 | Xcode Debug local 12.0 and strict Ninja Release 11.7, Standalone, AU, VST3 with [opt-in adapter](sdk.md) | Unpacked Debug launch, five virtual reconnects, native probes and AU validation passed. Adapter has snapshot limitations. |
+| macOS arm64, JUCE 8.0.10 override | Same targets and local deployment versions | Debug launch, mixed displays, virtual reconnects and AU host passed. Logic Pro loaded the AU but MIDI delivery remains unconfirmed. |
+| Debian 12 arm64 container, pinned JUCE 7 | Debug and strict Release Standalone and VST3 | Debug process ran five seconds under Xvfb with Openbox before timeout. No ALSA sequencer. Native probes passed. |
+| Windows VS2022 x64 | Unverified | Parallels reports Windows 11 invalid. Registered config.pvs is absent. Checked local and shared Parallels locations, Spotlight and mounted data volumes. No working alternative found. No VM changes. |
+
+### Reproduce
+
+Use [desktop prerequisites](../desktop-builds.md), then [pinned macOS commands](sdk.md) or the Linux Release commands below. On macOS use a local build directory outside synced folders. Enable `SHOWMIDI_NATIVE_TESTS` for the probes. Run the following from the Release build directory. Linux UI probes require a display. Use Xvfb with Openbox and DejaVu fonts as described in [Linux checks](linux.md).
+
+```sh
+ctest --output-on-failure
+./ShowMIDINative
+./ShowMIDIThemeRegression 1
+./ShowMIDIDisplayRegression
+```
+
+All four assertion-enabled CTest checks passed on both systems. They cover geometry, histories, the queue and real JUCE DeviceState replay without Graphics. Apple Clang UBSan passed geometry and GraphHistory. TSan passed MidiDisplayQueue with 2,000 reset/reopen cycles. This does not establish race freedom in drivers or hosts.
+
+- [CoreMIDI reconnect and idle hardware](reconnect.md) covers the standalone poll and counted callback test separately.
+- [Geometry and captures](dpi.md) supersede the old separator and Retina sizing. [Theme checks](theme.md) cover live editors, coalescing and persistence.
+- [Linux timing and memory](linux.md) records both improvements and an unresolved late frame.
+- [AU validation and Logic](host.md) distinguishes confirmed host callbacks from DAW behaviour. VST3 runtime remains unverified.
+- [Local staging](../desktop-builds.md#macos-local-bundle-verification) passed strict verification for all three Debug and Release products on both JUCE versions. Debug archive extraction and signature checks passed. Altering the plist or executable failed verification. Wrong bundle identifiers failed packaging. A sandbox extension warning persisted when launching unpacked apps directly. No Developer ID, notarisation, installation acceptance or release readiness is claimed.
+
+### Local Debug archive SHA-256
+
+- macOS JUCE 7 at `307459c` — `813eb14d5ec4b2dc01d3c59271554acf2e75643f34f25434f68d8b6ac3feecd4`
+- Linux JUCE 7 at `307459c` — `8f8c092907104b4d519fe449731c7b8109d31d36359dee6f586e48c3d5fbfb93`
+- macOS JUCE 8 at `46aa2fb` — `a572df1b545f36464030223996737c6f8fabbc4f202d5bf607fff7a8c7ee063a`
+
+## Historical checkpoint
+
 Candidate `3b5959e` on `feature/td-native-verification`, based on `c29cdeee`. Separate macOS checkout, isolated source trees for both historical comparisons and a Debian container copy. No hosted run, installation, release or integration merge.
 
 ## Local builds

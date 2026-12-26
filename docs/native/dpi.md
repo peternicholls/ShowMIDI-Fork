@@ -55,3 +55,17 @@ The physical display moves use a native window. The images capture the
 component, including its graph, rather than the compositor or a DAW.
 Windows scale combinations, Linux desktop backend variation and real
 host interaction remain separate checks.
+
+## Fixed-input replay after integration
+
+The JUCE 8 Release probe at `46aa2fb` renders the [original dark fixture](README.md#device-captures) with explicit raster scaling. From the build directory run `./ShowMIDINative final-1.png 1` and repeat with 1.25 and 2 as both the filename suffix and scale. The editor opens at 194 × 600 and the device at 150 × 600 logical units across all three runs.
+
+| Scale | Original | Current | Result |
+|---|---|---|---|
+| 1× | [before](base-0.5.png) | [after](dpi/final-1.png) | All four lines [23,126), width 103 |
+| 1.25× | [before](base-0.625.png) | [after](dpi/final-1.25.png) | Clock solid interior [29,157), fractional antialiasing |
+| 2× | [before](base-1.png) | [after](dpi/final-2.png) | [46,252), two physical pixels thick |
+
+Count exact RGB (102,96,107) runs longer than 80 pixels. At 1× these occur at y 44, 130, 162 and 202. The label and value for RPN 6 occupy separate cells, all 12 SysEx bytes are legible and CC values stack under the note. The new raster multiplier controls snapshot density independently of logical layout. Earlier images used the primary scale inside layout.
+
+Linux Debian 12 Xvfb with Openbox reported one 1280 × 1024 display at scale 1 for both GDK_SCALE=1 and 2. Both window probes passed. Openbox provides the window manager atoms missing in bare Xvfb. Neither setting verified a physical Linux HiDPI screen.

@@ -2,7 +2,7 @@
 
 ## Ownership
 
-A standalone DeviceInput receives callbacks from exactly one MidiInput. The callback object and its queue stay alive until stop and input destruction finish. Neither accesses a view. Each plug-in processor owns a separate queue. Its serial processBlock calls are the sole producer and the current editor is the sole consumer. As with the processor itself, the host must stop processing before destroying the processor. Concurrent producer calls on the same queue are unsupported.
+A standalone DeviceInput receives callbacks from one input. On macOS a direct CoreMIDI source uses a dedicated port and a callback gate. Other identifiers and platforms use JUCE. See [reconnect verification](native/reconnect.md). The callback object and its queue stay alive until stop and input destruction finish. Neither accesses a view. Each plug-in processor owns a separate queue. Its serial processBlock calls are the sole producer and the current editor is the sole consumer. As with the processor itself, the host must stop processing before destroying the processor. Concurrent producer calls on the same queue are unsupported.
 
 No editor pointer crosses the audio boundary. A processor captures the session once per block and reads the host buffer without changing it. Closing or replacing an editor and resetting a device invalidate old tokens. A late packet from the preceding session cannot update the new display. There is no catch-up when reopening a closed editor. The public component and editor injection methods are message-thread only.
 

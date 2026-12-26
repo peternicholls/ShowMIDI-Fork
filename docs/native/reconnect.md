@@ -28,7 +28,7 @@ build/strict/ShowMIDICoreMidiReconnect
 build/strict/ShowMIDICoreMidiReconnect --physical-idle
 ```
 
-The first command creates and removes a virtual source five times, sending
+The first executable invocation creates and removes a virtual source five times, sending
 1,000 each of note on, note off, CC, pitch bend and channel pressure per
 cycle. Each batch spans two timestamped CoreMIDI packets. A SysEx message
 is sent in three separate packet lists. The probe compares a byte digest
@@ -38,15 +38,17 @@ the source is valid, removes the source, and closes the new input.
 
 On macOS arm64 with JUCE 8.0.10, all five cycles delivered exactly 1,000
 of each channel message and one SysEx, with matching digests, zero timestamp
-errors and no CoreMIDI error diagnostics. Both paths use JUCE's byte
-concatenator and its message construction. The adapter allocates its receiver
+errors and no CoreMIDI error diagnostics. The adapter uses JUCE's byte
+concatenator and message construction. The adapter allocates its receiver
 and block at open time, and performs no additional allocation in its callback.
 Long SysEx can grow the concatenator buffer, as in JUCE.
 
-The idle option opens and closes each currently listed input five times.
-The Scarlett 18i20 USB opened and closed successfully with zero messages
-observed during this idle check. Logic Pro Virtual Out also opened and
-closed. Physical key presses, device unplug during traffic, and host
-latency require separate acceptance checks. JUCE fallback identifiers and
-races during JUCE device enumeration can still produce upstream diagnostics
-when hardware disappears.
+The idle option tests only numeric sources backed by a CoreMIDI entity and returns 77 if none are available. The Scarlett 18i20 USB opened and closed five times without data. An independent 120-second passive listener also counted zero packets. No physical traffic or cable removal is claimed.
+
+## Integrated regression
+
+After the initial port fix the full Debug app still logged ten errors each at JUCE 8 lines 388, 394 and 402 during five removals. CoreMIDI could still list an endpoint after its properties became invalid. The standalone and port list now defer the poll when a listed source returns -50. The asynchronous window resize is cancelled on teardown. A source can still disappear between the check and JUCE enumeration. Composite JUCE IDs retain the original fallback.
+
+The probe now checks that the removed ID disappears within 50 polls spaced 10 ms apart. Run the two executables above serially. A previous idle test that opened every listed input raced another test's disappearing virtual source. The entity-only test avoids that false physical classification. Pinned JUCE 7 Release and JUCE 8 Release and Debug each passed all five cycles, the byte and time checks, source disappearance and idle checks without -50 or JUCE assertions.
+
+For a separate full application test launch the unpacked JUCE 7 or 8 Debug app executable with stderr captured. Run `swift tests/VirtualReconnect.swift` in an isolated MIDI environment, wait one second and quit normally. The virtual source broadcasts to listening clients. Five cycles produced no CoreMIDI diagnostics and no JUCE assertion. The direct executable launch logged a macOS sandbox extension warning. The app stayed responsive and exited normally. Per-message counts above belong to the callback probe.
